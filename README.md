@@ -10,7 +10,7 @@ MIT covers original code and documentation. See [Third-party notices](THIRD-PART
 
 ## Atlas v0.2.1
 
-The v0.2.1 catalog contains 75,223 records from 16 active sources, including 23,385 economic evidence records and 324 historical events. Of 1,208 people, 414 have activity or event locations and 944 have biographical locations. The groups overlap by 150 people, leaving 794 with biographical locations only. The historical links reach 383 town nodes. The complete offline package occupies 56,927,997 bytes (54.3 MiB / 56.93 MB).
+The v0.2.1 catalog contains 75,223 records from 16 active sources, including 23,385 economic evidence records and 324 historical events. Of 1,208 people, 414 have activity or event locations and 944 have biographical locations. The groups overlap by 150 people, leaving 794 with biographical locations only. The historical links reach 383 town nodes. The complete offline package occupies 56,924,467 bytes (54.3 MiB / 56.92 MB).
 
 - **Dual Physical Base Maps (Natural Earth `10m`)**:
   - *Simple Geography*: High-contrast land and sea contours across `17°W–55°E, 15°N–63°N`.

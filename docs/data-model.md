@@ -1,6 +1,6 @@
 ## Atlas data model
 
-The v0.2.1 catalog contains 75,223 records from 16 active sources, including 23,385 economic evidence records and 324 historical events. Of 1,208 people, 414 have activity or event locations and 944 have biographical locations. The groups overlap by 150 people, leaving 794 with biographical locations only. The historical links reach 383 town nodes. The complete offline package occupies 56,927,997 bytes (54.3 MiB / 56.93 MB).
+The v0.2.1 catalog contains 75,223 records from 16 active sources, including 23,385 economic evidence records and 324 historical events. Of 1,208 people, 414 have activity or event locations and 944 have biographical locations. The groups overlap by 150 people, leaving 794 with biographical locations only. The historical links reach 383 town nodes. The complete offline package occupies 56,924,467 bytes (54.3 MiB / 56.92 MB).
 
 The release manifest declares twelve catalog datasets, three archive registries and the byte length and SHA-256 digest of every package file. The remaining four source entries describe physical geography. Across 416 detail shards, source-qualified IDs identify records. A separate occurrence ID joins a record to a map layer. Layer-specific bounds let a person have two different geographic footprints.
 

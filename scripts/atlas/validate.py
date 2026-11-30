@@ -172,6 +172,8 @@ def verify_pack(out, reports=None):
             if 'summary' in d:
                 assert isinstance(d['summary'], list) and all(len(pair) == 2 for pair in d['summary'])
                 assert len(dict(d['summary'])) == len(d['summary'])
+                for _, value in d['summary']:
+                    assert not re.search(r'\d[Ee]-\d|\.\d{10,}', str(value)), (d["id"], value)
             assert d['id'] == key and d['render_kind'] == kind and 'native' in d
             assert set(PAYLOAD[kind].split()) <= d.keys(), (key, kind)
             assert 'position_basis' not in d and 'history_geometries' not in d

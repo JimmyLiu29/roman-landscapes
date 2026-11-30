@@ -338,6 +338,15 @@ export async function workspaceCases(page,{test,rows,fixture,shot,detail}) {
     await page.locator('main > aside').evaluate(el=>el.scrollTop=0);
     const first=page.locator('#query-launch,#search-launch button,.base-controls label,#reset,[data-layer],[data-archive],.archive-anchor,#download,.footer-links a');
     const bounds=await first.evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().bottom));
+    const search=await page.locator('#query-launch').evaluate(input=>{
+      const style=getComputedStyle(input), ctx=document.createElement('canvas').getContext('2d');
+      ctx.font=getComputedStyle(input,'::placeholder').font;
+      return {width:input.offsetWidth,form:input.form.clientWidth,
+        available:input.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight),
+        placeholder:ctx.measureText(input.placeholder).width};
+    });
+    assert.equal(search.width,search.form);
+    assert(search.placeholder<=search.available,JSON.stringify(search));
     assert(bounds.length>=20 && Math.max(...bounds)<=800,JSON.stringify(bounds));
     assert.equal(await page.locator('.city-labels [data-rank="1"]').count(),fixture?1:14);
     await page.locator('#city-names').uncheck();assert(await page.locator('.city-labels').isHidden());
@@ -394,6 +403,11 @@ export async function workspaceCases(page,{test,rows,fixture,shot,detail}) {
       assert.match(await ads.getAttribute('href'),/^https?:/);
       assert.equal(await ads.getAttribute('rel'),'noopener noreferrer');assert.equal(await ads.getAttribute('target'),'_blank');
       await openRecord(page,'shipwrecks:wreck:107');assert.match(await panel.innerText(),/Artemis/);assert.match(await panel.innerText(),/marble/i);
+      await openRecord(page,'karanis:transaction:8273');
+      assert((await panel.innerText()).includes('0.092'));
+      assert(!(await panel.innerText()).includes('9.1954022900000001E-2'));
+      await panel.locator('.original-source summary').click();
+      assert.match(await panel.locator('.original-source pre').innerText(),/9\.1954022900000001E-2/);
       await openRecord(page,'karanis:transaction:8221');
       const bracket=await panel.locator('dt').filter({hasText:'Brackets'}).locator('xpath=following-sibling::dd[1]').innerText();
       const term=bracket.match(/\d{3,}/)?.[0] || bracket.split(/\s+/).find(w=>w.length>3);
@@ -404,6 +418,11 @@ export async function workspaceCases(page,{test,rows,fixture,shot,detail}) {
       await monument.locator('summary').click();assert.equal(await monument.locator('dl').count(),25);
       await monument.getByText('Show 25 more').click();assert.equal(await monument.locator('dl').count(),50);
       await followTo(page,'wikidata:Q1405');await shot(page,'1440-augustus');
+      for (const source of ['Hanson','Pleiades']) {
+        for (const title of ['birthplace · Roma ('+source+')','burial-place · Roma ('+source+') (4 source statements)']) {
+          assert.equal(await panel.getByText(title,{exact:true}).count(),1,title);
+        }
+      }
       assert.equal(await panel.locator('.record-warnings,.record-notes').count(),0);
       for (const k of ['Description','Birth','Death']) assert((await panel.locator('dt').filter({hasText:new RegExp('^'+k+'$')}).first().boundingBox()).y<800);
       await followTo(page,'wikidata:Q160387');await followTo(page,'pleiades:530771');

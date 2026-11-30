@@ -28,18 +28,20 @@ def warnings(codes):
 
 
 ESCAPE = re.compile(r'_x([0-9a-fA-F]{4})_')
-LONG_DECIMAL = re.compile(r'(?<![\w./-])[+-]?\d+\.\d+(?![\w./-])')
+LONG_DECIMAL = re.compile(r'(?<![\w./-])[+-]?(?:\d+\.\d+(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)(?![\w./-])')
 
 
 def reading_value(value, places=6):
     if not isinstance(value, str):
         return value
     def decimal(match):
-        if len(match[0].partition('.')[2]) <= places:
+        scientific = 'e' in match[0].lower()
+        precision = min(places, 3) if scientific else places
+        if not scientific and len(match[0].partition('.')[2]) <= precision:
             return match[0]
         with localcontext() as ctx:
             ctx.prec = len(match[0]) + places
-            return format(Decimal(match[0]), f'.{places}f').rstrip('0').rstrip('.') or '0'
+            return format(Decimal(match[0]), f'.{precision}f').rstrip('0').rstrip('.') or '0'
     value = ESCAPE.sub(lambda m: chr(int(m[1], 16)), value)
     value = ' '.join(re.sub(r'[\x00-\x1f\x7f]', ' ', value).split())
     if value == 'NULL':

@@ -146,7 +146,9 @@ function historical(root,d,select,labelOf,associations) {
   paged(root,[...links.values()],group=>{
     const {role,node}=group[0];
     const count=group.length>1?' ('+group.length+' source statements)':'';
-    const section=disclosure(role+' · '+(labelOf(node) || node)+count);
+    const source={hanson:'Hanson',pleiades:'Pleiades'}[node.split(':')[0]];
+    const town=(labelOf(node) || node)+(source?' ('+source+')':'');
+    const section=disclosure(role+' · '+town+count);
     section.append(button('Open associated town',()=>select(node)));
     paged(section,group,link=>{
       const evidence=element('div');
