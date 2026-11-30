@@ -28,20 +28,24 @@ def warnings(codes):
 
 
 ESCAPE = re.compile(r'_x([0-9a-fA-F]{4})_')
-LONG_DECIMAL = re.compile(r'(?<![\w./-])[+-]?(?:\d+\.\d+(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)(?![\w./-])')
+LONG_DECIMAL = re.compile(r'(?<![\w./-])[+-]?\d+\.\d+(?![\w./-])')
+
+
+def drachma_value(value):
+    if isinstance(value, str) and re.fullmatch(r'[+-]?\d+(?:\.\d+)?[eE][+-]?\d+', value.strip()):
+        return format(Decimal(value), '.3f').rstrip('0').rstrip('.')
+    return reading_value(value, 4)
 
 
 def reading_value(value, places=6):
     if not isinstance(value, str):
         return value
     def decimal(match):
-        scientific = 'e' in match[0].lower()
-        precision = min(places, 3) if scientific else places
-        if not scientific and len(match[0].partition('.')[2]) <= precision:
+        if len(match[0].partition('.')[2]) <= places:
             return match[0]
         with localcontext() as ctx:
             ctx.prec = len(match[0]) + places
-            return format(Decimal(match[0]), f'.{precision}f').rstrip('0').rstrip('.') or '0'
+            return format(Decimal(match[0]), f'.{places}f').rstrip('0').rstrip('.') or '0'
     value = ESCAPE.sub(lambda m: chr(int(m[1], 16)), value)
     value = ' '.join(re.sub(r'[\x00-\x1f\x7f]', ' ', value).split())
     if value == 'NULL':
@@ -61,7 +65,7 @@ def clean_fields(row, html_fields=frozenset()):
                 value = 'Unspecified'
         else:
             value = ' '.join(re.sub(r'[\x00-\x1f\x7f]', ' ', value).split())
-        value = reading_value(value, 4 if key.startswith('Corrected into dr.') else 6)
+        value = drachma_value(value) if key.startswith('Corrected into dr.') else reading_value(value)
         if value:
             result[key] = value
     return result

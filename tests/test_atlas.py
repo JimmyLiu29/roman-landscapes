@@ -96,7 +96,8 @@ class AtlasTests(unittest.TestCase):
         native = {'Corrected into dr. A':'4.87654321','Notes':'first_x000D_second','Missing':'NULL',
                   'Reference':'https://example.org/name.2014-05-29.9987667579'}
         for raw, display in [('9.1954022900000001E-2','0.092'), ('6.8965517200000007e-2','0.069')]:
-            self.assertEqual(fields.reading_value(raw, 4), display)
+            self.assertEqual(fields.drachma_value(raw), display)
+        self.assertEqual(fields.clean_fields({'longitude':'-4.4e-05'}), {'longitude':'-4.4e-05'})
         before = native.copy()
         self.assertEqual(fields.clean_fields(native), {'Corrected into dr. A':'4.8765','Notes':'first second',
                          'Missing':'Not stated','Reference':before['Reference']})
@@ -151,7 +152,7 @@ class AtlasTests(unittest.TestCase):
         release = json.loads((ROOT / 'dist/release.json').read_bytes())
         self.assertEqual(release['app_schema'], 2)
         self.assertRegex(release['id'], r'^atlas-[a-f0-9]{16}$')
-        self.assertEqual(release['id'], 'atlas-6f1b4b7e6a7e8698')
+        self.assertEqual(release['id'], 'atlas-65bdc839b78a31cf')
         self.assertEqual(len(release['files']), 433)
 
     def test_guide_markup_and_links(self):
