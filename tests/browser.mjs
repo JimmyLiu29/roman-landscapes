@@ -6,7 +6,7 @@ import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {gzipSync,gunzipSync} from 'node:zlib';
-import {siteCases,ready,openRecord,checkGuide} from './browser-site.mjs';
+import {workspaceCases,siteCases,ready,openRecord,checkGuide,searchWorkspace,dismiss} from './browser-site.mjs';
 
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root=fileURLToPath(new URL('../',import.meta.url));
@@ -90,9 +90,9 @@ async function serve() {
 async function stop() {
   if (server) {const closed=new Promise(resolve=>server.close(resolve));server.closeAllConnections();await closed;server=null;}
 }
-async function launch(dir=profile,offline=false,headed=false) {
+async function launch(dir=profile,offline=false,headed=false,extraArgs=[]) {
   context=await chromium.launchPersistentContext(dir,{headless:!headed,executablePath:process.env.CHROMIUM_PATH || chromium.executablePath(),
-    viewport:headed ? null : {width:1280,height:800},args:[...(headed && offline ? ['--proxy-server=http://127.0.0.1:'+port,'--proxy-bypass-list=<-loopback>'] : []),'--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+    viewport:headed ? null : {width:1280,height:800},args:[...(headed && offline ? ['--proxy-server=http://127.0.0.1:'+port,'--proxy-bypass-list=<-loopback>'] : []),'--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader',...extraArgs]});
   report.chromium=context.browser().version();
   if (fixture) assert(Number.parseInt(report.chromium,10)>=151);
   else assert.match(report.chromium,/^151\./);
@@ -117,6 +117,7 @@ async function launch(dir=profile,offline=false,headed=false) {
 async function close() {await context?.close();context=null;}
 async function openAtlas(page) {await page.goto(origin);await ready(page);}
 async function savePack(page) {
+  await dismiss(page);
   await page.locator('#download').click();
   await page.locator('#storage-status').filter({hasText:'verified and ready offline'}).waitFor({timeout:180000});
 }
@@ -182,9 +183,9 @@ async function rollback(page) {
   }
   update=null;override=null;await close();await stop();
   page=await launch(profile,true);await openAtlas(page);
-  await openRecord(page,rows.find(r=>r.layers.includes('roads')).id);await page.locator('[value=simple]').check();
+  await openRecord(page,rows.find(r=>r.layers.includes('roads')).id);await page.locator('#view-map').click();await page.locator('[value=simple]').check();
   await page.locator('[value=natural]').check();assert.deepEqual(await savedState(page),initial);
-  await shot(page,'rollback-offline');
+  await shot(page,'rollback-offline');await page.locator('#clear-selection').click();
   await serve();await context.setOffline(false);await page.reload();await ready(page);
   for (const damage of ['flip','missing']) {
     const old=await savedState(page);
@@ -211,6 +212,7 @@ async function serveRevisedCatalog() {
   const row = catalog.records.find(r => r.id === oldRecord);
   const shard = await readPack(row.detail);
   row.id = newRecord; row.label = 'Revised cargo note';
+  row.meta = 'Revised cargo note · '+newRecord;
   shard[newRecord] = {...shard[oldRecord], id:newRecord};
   delete shard[oldRecord];
   for (const [name,data] of [['catalog.json.gz',catalog],[row.detail,shard]]) {
@@ -226,12 +228,13 @@ async function assertRevisedCatalog(page) {
   await openRecord(page,newRecord);
   assert.equal(await page.locator('#record-content h3').innerText(),'Revised cargo note');
   await page.locator('#close-record').click();
-  await page.locator('#search').fill(oldRecord);
-  await page.waitForFunction(() => document.querySelector('#search-status').textContent === '0 results');
-  assert.equal(await page.locator('#search-results button').count(),0);
+  await searchWorkspace(page);await page.locator('#search').fill(oldRecord);
+  await page.waitForFunction(() => document.querySelector('#search-status').textContent === 'Showing 0 of 0 results');
+  assert.equal(await page.locator('#search-results button').count(),0);await dismiss(page);
 }
 
 async function removeOffline(page, mounted) {
+  await dismiss(page);
   const message='Saved maps removed. Reconnect and reload to use the full atlas.';
   await page.locator('#remove').click();
   await page.locator('#storage-status').filter({hasText:message}).waitFor();
@@ -295,7 +298,7 @@ async function repairAndRemove(page) {
   assert.equal(shardLength.before,shardLength.after);
   await close(); await stop();
   page=await launch(profile,true); await openAtlas(page);
-  await page.locator('#search').fill(oldRecord);
+  await searchWorkspace(page);await page.locator('#search').fill(oldRecord);
   await page.locator('#search-results [data-record="'+oldRecord+'"]').click();
   await page.locator('#record-content').getByText('The saved offline atlas is damaged.',{exact:true}).waitFor();
   for (const id of ['#storage-status','#map-error']) {
@@ -318,7 +321,7 @@ async function detailReload() {
   await serveRevisedCatalog();
   missing='/packs/'+base.id+'/'+rows.find(r=>r.id===oldRecord).detail;
   shellSuffix='-detail'; slowShell=true;
-  await page.locator('#search').fill(oldRecord);
+  await searchWorkspace(page);await page.locator('#search').fill(oldRecord);
   await page.locator('#search-results [data-record="'+oldRecord+'"]').click();
   const reload=page.getByRole('button',{name:'Reload',exact:true});
   await reload.waitFor();
@@ -368,6 +371,40 @@ async function migrations() {
     await close();
   }
   return {legacy:manifest.id,automatic:true,storedPackage:true};
+}
+
+async function previousPackage() {
+  const previous=process.env.ATLAS_PREVIOUS;
+  assert(previous,'Supply the archived schema 2 site in ATLAS_PREVIOUS');
+  const manifest=JSON.parse(await readFile(path.join(previous,'release.json')));
+  assert.equal(manifest.id,'atlas-9be34564df52ae5b');
+  serving=previous;
+  const dir=path.join(work,'previous-schema-two');
+  let page=await launch(dir);await openAtlas(page);await savePack(page);
+  await close();serving=dist;page=await launch(dir);await page.goto(origin);
+  await page.evaluate(async()=>{await (await navigator.serviceWorker.ready).update();});
+  await page.locator('#update-app').click();await page.locator('#search-launch').waitFor();await ready(page);
+  assert.equal((await savedState(page)).id,manifest.id);
+  await stop();await close();page=await launch(dir,true);await openAtlas(page);
+  await openRecord(page,'shipwrecks:wreck:107');
+  assert.match(await page.locator('#record-content').innerText(),/Dating comment/i);await dismiss(page);
+  await checkGuide(page);await serve();await context.setOffline(false);await page.reload();await ready(page);
+  await clickAndReload(page,'#update-maps');assert.equal((await savedState(page)).id,base.id);
+  await openRecord(page,'shipwrecks:wreck:107');assert.match(await page.locator('#record-content').innerText(),/Artemis/i);
+  await close();return {from:manifest.id,to:base.id,offlineBeforeUpgrade:true};
+}
+
+async function withoutWebGL() {
+  const page=await launch(path.join(work,'no-webgl'),false,false,['--disable-webgl','--disable-webgl2']);
+  await page.goto(origin);await page.locator('#workspace[open]').waitFor({timeout:90000});
+  assert.match(await page.locator('#map-error').innerText(),/WebGL2/);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth===document.documentElement.clientWidth),true);
+  await page.locator('#search').fill(fixture?'Roma':'Pompeii');
+  await page.locator('#search-results button').first().waitFor();await shot(page,'no-webgl-search');
+  await page.locator('#search-results button').first().click();await page.locator('#record-panel[data-loaded]').waitFor();
+  assert(await page.locator('#view-map').isHidden());await dismiss(page);
+  await page.locator('[data-archive="oxford-karanis"]').click();await page.locator('#search-results button').first().click();
+  await page.locator('#record-panel[data-loaded]').waitFor();await close();return {archives:true,search:true};
 }
 
 async function installingRace() {
@@ -436,6 +473,7 @@ try {
   await serve();
   let page=await launch();await openAtlas(page);
   await siteCases(page,{test,rows,edges,detail,fixture,release:base,shot});
+  await workspaceCases(page,{test,rows,fixture,shot,detail});
   await test('T-A5a',async()=>{
     await savePack(page);assert.equal((await savedState(page)).id,base.id);await close();await stop();
     page=await launch(profile,true);await openAtlas(page);
@@ -443,39 +481,39 @@ try {
     for (const id of base.datasets.map(d=>d.id)) {
       const r=rows.filter(r=>r.source===id).at(-1);await openRecord(page,r.id);
     }
-    for (const archive of base.archives) {await page.locator('[data-archive="'+archive.id+'"]').click();await page.locator('#more-results').click();}
+    for (const archive of base.archives) {await dismiss(page);await page.locator('[data-archive="'+archive.id+'"]').click();await page.locator('#more-results').click();}
     await openRecord(page,'wikidata:Q1048');
     const reading=page.locator('#record-content');
-    const dates=reading.locator('.record-reading > dl').filter({has:page.getByText('Qualifiers',{exact:true})});
+    const dates=reading.locator('.record-primary > dl').filter({has:page.getByText('Qualifiers',{exact:true})});
     assert(await dates.count()>0);
     const dateText=(await dates.allTextContents()).join(' ');
     const entity=fixture?'Q5727902':'Q18912752';
-    assert(dateText.includes('P1480 · '+entity));
+    assert(dateText.includes('sourcing circumstances (P1480)') && dateText.includes('('+entity+')'));
     const rawSnak=/"(?:snaks|datavalue)"\s*:/;
     assert.doesNotMatch(dateText,rawSnak);
     assert.doesNotMatch(await reading.textContent(),rawSnak);
     if (fixture) {
-      assert(dateText.includes('P1319 · 0 (source value)'));
-      assert(dateText.includes('P2310 · 2') && !dateText.includes('+2'));
+      assert(dateText.includes('(P1319) · 0 (source value)'));
+      assert(dateText.includes('(P2310) · 2') && !dateText.includes('+2'));
     }
     await openRecord(page,report.cases['T-A10'].observations.supporting);
     assert(await page.locator('#record-content').getByText('Supporting dating events',{exact:true}).isVisible());
     await page.locator('#close-record').click();await checkGuide(page);
-    assert.equal(await page.locator('#credits > li').count(),16);
+
     const distant=rows.filter(r=>r.layers.includes('settlements') && r.bbox).sort((a,b)=>a.bbox[0]-b.bbox[0])[0];
-    await openRecord(page,distant.id);
+    await openRecord(page,distant.id);await page.locator('#view-map').click();
     await page.locator('#map canvas').press('ArrowRight');
     for (const mode of ['simple','natural']) {
       await page.locator('[value='+mode+']').check();
       assert.equal(await page.locator('#map-error').isVisible(),false);
     }
-    await shot(page,'cold-offline');await serve();await context.setOffline(false);
+    await shot(page,'cold-offline');await page.locator('#clear-selection').click();await serve();await context.setOffline(false);
     return {serverStopped:true,coldProfile:true,bytes:base.bytes,sources:12,archives:3,distantRecord:distant.id,dateQualifier:entity};
   });
   await test('T-A6',async()=>{
     page=await rollback(page);const fixes=await repairAndRemove(page);
-    const oneClick=await detailReload();const migration=await migrations();await installingRace();
-    return {...migration,...fixes,detail404:oneClick,rollback:['cancel','quota','checksum','gzip','shard closure','schema 99'],repair:['equal length','missing','cancel','quota'],installingRace:true};
+    const oneClick=await detailReload();const migration=await migrations();const previous=fixture?null:await previousPackage();await installingRace();
+    return {...migration,previous,...fixes,detail404:oneClick,rollback:['cancel','quota','checksum','gzip','shard closure','schema 99'],repair:['equal length','missing','cancel','quota'],installingRace:true};
   });
   await test('T-A8',async()=>{
     if (fixture) {
@@ -501,6 +539,7 @@ try {
       page=await launch(profile,false,true);await openAtlas(page);return installed(page);
     });
   }
+  await test('WebGL2 disabled',withoutWebGL);
   assert.deepEqual(report.pageErrors,[]);assert.deepEqual(report.csp,[]);assert.deepEqual(report.consoleErrors,[]);assert.deepEqual(report.thirdParty,[]);
   report.status='pass';
 } catch (error) {

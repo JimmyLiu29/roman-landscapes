@@ -113,6 +113,7 @@ def build(out):
         _,d=add(sources[-1],kind,'wikidata:'+key,label,loc,[key],summary={'Role':'Test'},
                 source_url='https://example.org/history',history_links=[dict(role='associated town',node='demo:town',basis='Test',statement_evidence=[proof])])
         relate(d['id'],'demo:town','event_town' if kind=='history_event' else 'person_biography_town')
+        d['statement_labels']={'P1480':'sourcing circumstances','Q5727902':'Test qualifier','P1319':'earliest date','P2310':'minimum date'}
         if key=='Q1048':
             d['dates']=[dict(label='Birth',display='100 BCE',qualifiers=[
                 dict(property='P1480',snaks=[dict(snaktype='value',datavalue={
@@ -124,6 +125,11 @@ def build(out):
             d['dated_supporting_events']=[dict(event_label='Unmapped sample event',event_qid='Q900002',event_revision=21,
                 role='participant',event_record_id=None,dates=[],association_statement=proof,date_statements={'P585':[proof['Statement']]})]
             relate(d['id'],'wikidata:Q900001','person_event')
+    for row in rows:
+        row['meta'] = row['kind'] + ' · ' + row['id']
+        d = shards[row['detail']][row['id']]
+        if 'summary' in d:
+            d['summary'] = list(d['summary'].items())
     for name,items in shards.items(): write(stage/name,items)
     for layer,items in layers.items():write(stage/(layer+'.geojson.gz'),dict(type='FeatureCollection',features=items))
     for name in ('land','ocean','coast','rivers','lakes'):

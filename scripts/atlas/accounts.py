@@ -1,7 +1,7 @@
 """Cross-check evidence and embedded table counts independently of the pack writer."""
 from collections import Counter, defaultdict
 from decimal import Decimal
-from atlas.fields import coordinate_status
+from atlas.fields import clean_fields, reading_value, coordinate_status
 from readings import plain_fields
 
 
@@ -32,7 +32,7 @@ class Accounts:
         elif k == 'orbis_route':
             self.count['slowover'] += n['t'] == 'slowover'
         elif k == 'pleiades_place':
-            assert d['reading'] == plain_fields(n)
+            assert d['reading'] == clean_fields(n, frozenset(n))
             assert len(d['names']) == len(d['tables']['Names'])
             self.count[d['geometry_status'] + '_names'] += len(d['names'])
         elif k in ('economy_mine', 'economy_shipwreck', 'economy_press_group'):
@@ -66,7 +66,7 @@ class Accounts:
             self.count['raad_concordances'] += 1
         elif k == 'economy_karanis_transaction':
             cols = [col for col in n if col.startswith('Corrected into dr. decimals')]
-            assert len(cols) == 2 and all(n[c] == d['summary'][c] for c in cols)
+            assert len(cols) == 2 and all(reading_value(n[c], 4) == dict(d['summary']).get(c, '') for c in cols)
             assert ('karanis_regnal_42339' in codes) == (n['source_row'] in (2584,2607,3446)) == (n['transyear'] == '42339')
         elif k == 'economy_water_reference':
             assert 'water_lost_greek' in codes and '?' in n['drword']

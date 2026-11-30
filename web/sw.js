@@ -65,7 +65,7 @@ self.addEventListener('fetch', event => {
     if (url.pathname === '/release.json') {
       return (await cache.match(event.request)) || fetch(event.request);
     }
-    const cached = await cache.match(event.request.mode === 'navigate' ? '/' : event.request);
+    const cached = await cache.match(event.request.mode === 'navigate' ? (url.pathname === '/index.html' ? '/' : url.pathname) : event.request);
     return cached || fetch(event.request);
   })());
 });

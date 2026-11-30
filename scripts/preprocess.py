@@ -44,6 +44,21 @@ def output_directory(path):
     return out
 
 
+def batches(source, records):
+    batch = {}
+    size = 2
+    for record in records:
+        key = record['id']
+        entry_size = len(encoded({key: record})) - 1 if source == history.SOURCE else 0
+        if len(batch) == model.shard_size(source) or (batch and size + entry_size > 3_000_000):
+            yield batch
+            batch, size = {}, 2
+        batch[key] = record
+        size += entry_size
+    if batch:
+        yield batch
+
+
 def build_pack(out, manifest, *, write_reports=False):
     sources = {r['id']: r for r in manifest['sources']}
     archive = model.Atlas(out, set(sources))
@@ -59,9 +74,8 @@ def build_pack(out, manifest, *, write_reports=False):
     archive.normalize()
 
     for source, records in archive.details.items():
-        for offset in range(0, len(records), 200):
-            filename = f'details-{source}-{offset // 200:03d}.json.gz'
-            batch = {d['id']: d for d in records[offset:offset+200]}
+        for number, batch in enumerate(batches(source, records)):
+            filename = f'details-{source}-{number:03d}.json.gz'
             write(stage / filename, batch)
             for key in batch:
                 archive.index[key]['detail'] = filename
@@ -85,7 +99,11 @@ def build_pack(out, manifest, *, write_reports=False):
         }.get(r['id'], ['Modern physical reference geography; ancient terrain is not reconstructed.']))
     write(stage / 'sources.json', {'sources': public_metadata(manifest['sources'])})
     for path in stage.glob('*.geojson'):
-        write(path, json.loads(path.read_bytes()))
+        collection = json.loads(path.read_bytes())
+        for feature in collection['features']:
+            geometry = feature['geometry']
+            geometry['coordinates'] = model.rounded_coordinates(geometry['coordinates'])
+        write(path, collection)
     hist['event_position_basis'] = dict(Counter(
         d['occurrences']['events']['position_basis'] for d in archive.details[history.SOURCE] if 'events' in d['occurrences']))
     hist['occurrence_position_basis'] = dict(Counter(

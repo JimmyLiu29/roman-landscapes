@@ -89,6 +89,20 @@ def build_history(package, sources):
                        for q, e in entities.items() for prop, claims in e.get('claims', {}).items() for s in claims}
     crosswalks = {(c['entity'], c['node']): c for c in selection['town_crosswalks']}
 
+    # Follow reviewed town identities and source Pleiades identifiers only.
+    for c in selection['town_crosswalks']:
+        if c['role'] != 'documented-town-correspondence' or not c['node'].startswith('hanson:'):
+            continue
+        for stmt in statements(entities[c['entity']], 'P1584'):
+            other = 'pleiades:' + value(stmt)
+            if other in lookup:
+                for start, end in ((other,c['node']), (c['node'],other)):
+                    item = lookup[start].setdefault('correspondences', [])
+                    if end not in item:
+                        item.append(end)
+    labels = json.loads((ROOT / 'data/wikidata/statement-labels.json').read_text())
+    labels.update({q:e['labels']['en']['value'] for q,e in entities.items() if e.get('labels',{}).get('en')})
+
     def evidence(link):
         ids = {link[k] for k in ['statement', 'source_statement'] if link.get(k)}
         event = link.get('event')
@@ -141,12 +155,14 @@ def build_history(package, sources):
             exact = len(set(coordinates)) == 1
             geometry = points_geometry(coordinates if exact else [lookup[l['node']]['bbox'][:2] for l in links])
             mode = 'source-event-coordinate' if exact else 'associated-town-anchor'; modes[mode] += 1
-            summary = {'Description': row['description'], 'Map position': mode.replace('-', ' '),
+            summary = {'Description': row['description'],
                 'Period evidence': 'Dated associated event' if row['period'] == 'event-associated' else 'Native life / activity / event dates',
                 'Roman context': 'Text-only source context' if row['scope_path'] == ['text-context-review'] else 'Source relationship / reviewed context',
                 'Frozen Wikidata revision': e['lastrevid']}
             native_dates = time_statements(e)
             dates = [time_item(p, s) for p, s in native_dates]
+            if not dates and row['period'] != 'event-associated':
+                summary['Period evidence'] = 'Reviewed contextual association; no native date statement'
             checked.extend(s for _, s in native_dates)
             for item, (_, claim) in zip(dates, native_dates):
                 if claim['rank'] == 'deprecated' or claim['mainsnak']['snaktype'] != 'value':
@@ -195,6 +211,9 @@ def build_history(package, sources):
                                         association_statement=association, date_statements=date_claims,
                                         dates=[time_item(p, s) for p, claims in date_claims.items() for s in claims]))
                 detail['dated_supporting_events'] = support
+            evidence_ids = set(re.findall(r'"([PQ]\d+)"', json.dumps([dates, links, detail.get('dated_supporting_events', [])])))
+            detail['statement_labels'] = {key: labels[key] for key in evidence_ids if key in labels}
+            assert all(key in labels for key in evidence_ids if key.startswith('P'))
             codes = ['wikidata_dating_scope_limit']
             if kind == 'events' or 'people' in geometries:
                 codes.append('wikidata_command_not_presence')

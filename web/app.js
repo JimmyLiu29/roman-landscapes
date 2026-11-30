@@ -82,14 +82,43 @@ function recoverShell() {
   return recovery;
 }
 
+async function mountRecords(sources) {
+  await mountFoundation(map,release,async name => {
+    if (repair) throw new Error(damagedNotice);
+    try {
+      const file=await content(name);
+      const stream=file.stream().pipeThrough(new DecompressionStream('gzip'));
+      return await new Response(stream).json();
+    } catch (error) {
+      const failedPackage=saved;
+      if (failedPackage && !await activeRelease(true).catch(() => null) && saved===failedPackage) {
+        await showDamagedPackage();
+        throw new Error(damagedNotice, {cause:error});
+      }
+      throw error;
+    }
+  },await readState('layers').catch(()=>null),layers=>writeState('layers',layers).catch(()=>{}),
+    new Map(sources.sources.map(source=>[source.id,source])),reloadAtlas);
+}
+
 async function render() {
+  const sources=JSON.parse(await (await content('sources.json')).text());
+  const probe=document.createElement('canvas').getContext('webgl2',{failIfMajorPerformanceCaveat:false});
+  if (!probe) {
+    $('#map-error').textContent='The interactive map requires WebGL2. Search and archives are available.';
+    $('#map-error').hidden=false;
+    await mountRecords(sources);
+    return;
+  }
+  probe.getExtension('WEBGL_lose_context')?.loseContext();
+
   let reliefFile=await content('relief.pmtiles');
   // Keep the live raster readable during a replacement or removal in another tab.
   if (saved) reliefFile=new File([await reliefFile.arrayBuffer()],reliefFile.name);
   const source = new pmtiles.FileSource(reliefFile);
   protocol.add(new pmtiles.PMTiles(source));
-  const [land, rivers, lakes, ocean, sources] = await Promise.all(
-    ['land.geojson', 'rivers.geojson', 'lakes.geojson', 'ocean.geojson', 'sources.json']
+  const [land, rivers, lakes, ocean] = await Promise.all(
+    ['land.geojson', 'rivers.geojson', 'lakes.geojson', 'ocean.geojson']
       .map(async name => JSON.parse(await (await content(name)).text())));
   const coast = release.files.some(f=>f.path.endsWith('/coast.geojson'))
     ? JSON.parse(await (await content('coast.geojson')).text()) : land;
@@ -97,7 +126,7 @@ async function render() {
   map = new maplibregl.Map({
     container: 'map', bounds: region, fitBoundsOptions: { padding: 16 }, minZoom: 1, maxZoom: 7,
     maxBounds: viewBounds,
-    renderWorldCopies: false, attributionControl: true, fadeDuration: 0, dragRotate: false, pitchWithRotate: false, maxPitch: 0,
+    renderWorldCopies: false, attributionControl: false, fadeDuration: 0, dragRotate: false, pitchWithRotate: false, maxPitch: 0,
     style: {
       version: 8,
       sources: {
@@ -117,6 +146,7 @@ async function render() {
       ]
     }
   });
+  map.addControl(new maplibregl.AttributionControl({compact:true}));
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
   map.addControl(new maplibregl.ScaleControl({ maxWidth: 90 }), 'bottom-left');
   function coordinates() {
@@ -133,22 +163,7 @@ async function render() {
   });
   await new Promise(resolve => map.once('load',resolve));
   mode(natural ? 'natural' : 'simple');
-  await mountFoundation(map,release,async name => {
-    if (repair) throw new Error(damagedNotice);
-    try {
-      const file=await content(name);
-      const stream=file.stream().pipeThrough(new DecompressionStream('gzip'));
-      return await new Response(stream).json();
-    } catch (error) {
-      const failedPackage=saved;
-      if (failedPackage && !await activeRelease(true).catch(() => null) && saved===failedPackage) {
-        await showDamagedPackage();
-        throw new Error(damagedNotice, {cause:error});
-      }
-      throw error;
-    }
-  },await readState('layers').catch(()=>null),layers=>writeState('layers',layers).catch(()=>{}),
-    new Map(sources.sources.map(source=>[source.id,source])),reloadAtlas);
+  await mountRecords(sources);
   const ready = () => {
     if (!mapErrorSinceIdle && !repair) $('#map-error').hidden = true;
     $('#map').dataset.ready = String($('#map-error').hidden);
@@ -157,22 +172,6 @@ async function render() {
   map.on('idle',ready);
   if (map.loaded()) ready();
   $('#reset').disabled=false; coordinates();
-  const names = { relief: 'Shaded Relief', land: 'Land', rivers: 'Rivers and Lake Centerlines', lakes: 'Lakes' };
-  for (const record of sources.sources) {
-    const row = element('li');
-    const label = record.label || names[record.id.replace('natural-earth-', '')];
-    row.append(externalLink(record.landing_url, label + ' · ' + (record.archive_version || record.version)),
-      element('p',record.citation),element('p',record.terms),externalLink(record.terms_url,'Source terms'));
-    for (const limitation of record.limitations || []) row.append(element('p',limitation));
-    for (const warning of record.warnings || []) row.append(element('p',warning.message));
-    if (record.endpoint_rule) row.append(element('p',record.endpoint_rule));
-    if (record.notice) {
-      const notice = element('details');
-      notice.append(element('summary','License notice'),element('pre',record.notice));
-      row.append(notice);
-    }
-    $('#credits').append(row);
-  }
   $('#reset').onclick = () => map.fitBounds(region, { padding: 16, duration: 0, bearing: 0 });
 }
 

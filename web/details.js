@@ -14,13 +14,32 @@ export function externalLink(url, text) {
   return link;
 }
 
-function fields(row) {
+function fields(row, noteFor=()=>null) {
   const dl=element('dl');
-  for (const [k,v] of Object.entries(row)) {
-    if (v!==null && v!==undefined && v!=='') dl.append(element('dt',k),element('dd',typeof v==='object'?JSON.stringify(v):v));
+  for (const [k,v] of Array.isArray(row) ? row : Object.entries(row || {})) {
+    if (v==null || v==='') continue;
+    const dd=element('dd');
+    let value=typeof v==='object' ? JSON.stringify(v) : String(v);
+    if (typeof v==='string' && !/^https?:\/\//i.test(v)) {
+      value=value.replace(/_x([0-9a-f]{4})_/gi,(_,hex)=>String.fromCharCode(parseInt(hex,16)))
+        .replace(/[\u0000-\u001f\u007f]/g,' ').trim();
+      if (/^[+-]?\d+\.\d{7,}$/.test(value)) value=String(Number(Number(value).toFixed(k.startsWith('Corrected into dr.')?4:6)));
+    }
+    if (/^https?:\/\/[^\s]+$/i.test(value)) dd.append(externalLink(value,value));
+    else dd.textContent=value==='NULL'?'Not stated':value;
+    const note=noteFor(k,value);
+    if (note) {const small=element('small',' ('+note+')');small.className='cell-note';dd.append(small);}
+    dl.append(element('dt',k),dd);
   }
   return dl;
 }
+function annotation(d,key,value) {
+  if (key.includes('drword') && value.includes('?')) return "corrupted '?' in source CSV";
+  if (key.toLowerCase()==='capacity' && {'raad:southampton:10':'44359','raad:southampton:157':'44266',
+    'raad:southampton:158':'44392','raad:southampton:164':'44492'}[d.id]===value) return 'anomalous Excel date serial in source';
+  return null;
+}
+
 function button(text,action) {
   const b=element('button',text);
   b.type='button'; b.onclick=action; return b;
@@ -29,7 +48,7 @@ function disclosure(title) {
   const block=element('details'); block.append(element('summary',title)); return block;
 }
 function year(v) {
-  if (v==null || v==='NULL' || v==='') return 'unknown';
+  if (v==null || v==='NULL' || v==='') return 'Not stated';
   const n=Number(v);
   if (!Number.isFinite(n)) return String(v);
   return n===0 ? '0 (source value)' : Math.abs(n)+(n<0?' BCE':' CE');
@@ -52,27 +71,40 @@ function reference(root,c,select) {
   }
   root.append(p);
 }
-function renderDates(root, dates=[]) {
+function renderDates(root, dates=[], labels={}) {
   if (!dates.length) return;
   root.append(element('h4','Dates'));
-  for (const d of dates) root.append(fields({[d.label]:d.display, Calendar:d.calendar, Basis:d.basis,
-    Sentinel:d.sentinel, Qualifiers:d.qualifiers?.map(q => q.property+' · '+(q.snaks || []).map(formatSnak).join(', ')).join('; ')}));
+  for (const d of dates) root.append(fields({[d.label]:d.sentinel==='spreadsheet_date_coercion' ? d.raw : d.display, Calendar:d.calendar, Basis:d.basis,
+    Sentinel:d.sentinel, Qualifiers:d.qualifiers?.map(q => named(q.property,labels)+' · '+(q.snaks || []).map(s=>formatSnak(s,labels)).join(', ')).join('; ')},
+    k=>k===d.label && d.sentinel==='spreadsheet_date_coercion' ? 'anomalous Excel serial in source' : null));
 }
 
+function paged(block,rows,render) {
+  let shown=0;
+  const more=button('Show 25 more',append);
+  function append() {
+    more.remove();
+    for (const row of rows.slice(shown,shown+25)) block.append(render(row));
+    shown+=25;
+    if (shown<rows.length) block.append(more);
+  }
+  append();
+}
 function tableRows(root, tables={}) {
   for (const [title,rows] of Object.entries(tables)) {
     const block=disclosure(title+' ('+rows.length+')');
-    for (const row of rows) block.append(fields(row));
+    paged(block,rows,row=>fields(row));
     root.append(block);
   }
 }
 
-function formatSnak(snak) {
+function named(id,labels) { return labels?.[id] ? labels[id]+' ('+id+')' : id; }
+function formatSnak(snak,labels) {
   if (snak?.snaktype === 'somevalue') return 'unknown value';
   if (snak?.snaktype === 'novalue') return 'no value';
   const {type, value} = snak?.datavalue || {};
   switch (type) {
-  case 'wikibase-entityid': return value.id;
+  case 'wikibase-entityid': return named(value.id,labels);
   case 'time': {
     const parts = /^([+-])(\d+)-(\d{2})-(\d{2})T/.exec(value.time);
     if (!parts) return value.time;
@@ -89,52 +121,54 @@ function formatSnak(snak) {
   }
 }
 
-function snakList(group) {
+function snakList(group,labels) {
   return Object.entries(group || {}).map(([key, snaks]) =>
-    key + ' · ' + snaks.map(formatSnak).join(', ')).join('\n') || null;
+    named(key,labels) + ' · ' + snaks.map(s=>formatSnak(s,labels)).join(', ')).join('\n') || null;
 }
 
-function statement(root, item) {
+function statement(root, item,labels) {
   const stmt=item.Statement;
-  const block=disclosure(item.Entity+' · '+item.Property+' · revision '+item.Revision);
-  block.append(fields({Entity:item.Entity,Revision:item.Revision,Property:item.Property,Statement:stmt.id,
-    Rank:stmt.rank,Value:formatSnak(stmt.mainsnak),Qualifiers:snakList(stmt.qualifiers)}));
+  const block=disclosure(named(item.Entity,labels)+' · '+named(item.Property,labels)+' · revision '+item.Revision);
+  block.append(fields({Entity:named(item.Entity,labels),Revision:item.Revision,Property:named(item.Property,labels),Statement:stmt.id,
+    Rank:stmt.rank,Value:formatSnak(stmt.mainsnak,labels),Qualifiers:snakList(stmt.qualifiers,labels)}));
   if (stmt.references?.length) {
-    for (const reference of stmt.references) block.append(fields({Reference:reference.hash, Evidence:snakList(reference.snaks)}));
+    for (const reference of stmt.references) block.append(fields({Reference:reference.hash, Evidence:snakList(reference.snaks,labels)}));
   } else block.append(element('p','No source reference recorded'));
   root.append(block);
 }
 
 function historical(root,d,select,labelOf,associations) {
-  root.append(fields(d.summary));
-  if (d.render_kind==='history_person') {
-    const {activity, biography, both} = associations;
-    root.append(element('p', activity+' people have activity or event locations and '+biography+
-      ' have biographical locations. Both groups include the same '+both+' people.'));
-  }
   const url=URL.parse(d.source_url);
   if (url && ['http:','https:'].includes(url.protocol)) {
     const link=element('a','Wikidata source'); link.href=url.href; link.target='_blank'; link.rel='noopener noreferrer'; root.append(link);
   }
-  for (const link of d.history_links) {
-    const section=disclosure(link.role+' · '+(labelOf(link.node) || link.node));
-    section.append(button('Open associated town',()=>select(link.node)),fields({Tier:link.tier,Basis:link.basis,Via:link.via}));
-    for (const item of link.statement_evidence || []) statement(section,item);
-    root.append(section);
-  }
+  const links=Map.groupBy(d.history_links,link=>JSON.stringify([link.node,link.role]));
+  paged(root,[...links.values()],group=>{
+    const {role,node}=group[0];
+    const count=group.length>1?' ('+group.length+' source statements)':'';
+    const section=disclosure(role+' · '+(labelOf(node) || node)+count);
+    section.append(button('Open associated town',()=>select(node)));
+    paged(section,group,link=>{
+      const evidence=element('div');
+      evidence.append(fields({Tier:link.tier,Basis:link.basis,Via:link.via}));
+      for (const item of link.statement_evidence || []) statement(evidence,item,d.statement_labels);
+      return evidence;
+    });
+    return section;
+  });
   if (d.dated_supporting_events?.length) {
     root.append(element('h4','Supporting dating events'));
-    for (const item of d.dated_supporting_events) {
+    paged(root,d.dated_supporting_events,item=>{
       const section=disclosure(item.event_label+' · '+item.event_qid);
       section.append(fields({Event:item.event_label,Entity:item.event_qid,Revision:item.event_revision,Role:item.role}));
       if (item.event_record_id) section.append(button('Open event',()=>select(item.event_record_id)));
-      renderDates(section,item.dates);
-      statement(section,item.association_statement);
+      renderDates(section,item.dates,d.statement_labels);
+      statement(section,item.association_statement,d.statement_labels);
       for (const [property,statements] of Object.entries(item.date_statements)) {
-        for (const stmt of statements) statement(section,{Entity:item.event_qid,Revision:item.event_revision,Property:property,Statement:stmt});
+        for (const stmt of statements) statement(section,{Entity:item.event_qid,Revision:item.event_revision,Property:property,Statement:stmt},d.statement_labels);
       }
-      root.append(section);
-    }
+      return section;
+    });
   }
 }
 
@@ -148,15 +182,23 @@ const relationLabels={
 };
 function renderRelations(root,neighbors,select) {
   const grouped=Map.groupBy(neighbors,item=>relationLabels[item.group][Number(item.reverse)]);
-  for (const [title,items] of grouped) {
+  for (const [title,edges] of grouped) {
+    const items=[...Map.groupBy(edges,item=>JSON.stringify([item.other.id,item.role])).values()];
     const group=disclosure(title+' ('+items.length+(items.length===1 ? ' link)' : ' links)'));
     let offset=0;
     const more=button('Show 25 more',append);
     function append() {
       more.remove();
-      for (const {other,basis,role} of items.slice(offset,offset+25)) {
+      for (const statements of items.slice(offset,offset+25)) {
+        const {other,basis,role}=statements[0];
         const link=button(role+' · '+other.label,()=>select(other.id));
-        link.dataset.related=other.id; group.append(link,element('small',basis));
+        link.dataset.related=other.id; group.append(link);
+        const bases=[...new Set(statements.map(s=>s.basis))];
+        if (bases.length===1) group.append(element('small',basis));
+        else {
+          const evidence=disclosure('('+bases.length+' source statements)');
+          evidence.append(...bases.map(text=>element('p',text)));group.append(evidence);
+        }
       }
       offset+=25;
       if (offset<items.length) group.append(more);
@@ -168,36 +210,30 @@ export function renderDetail(record,d,neighbors,select,focusRow,sourcesById,brow
   const root=element('section');
   root.className='record-reading';
   root.append(element('h3',record.label.replace(/\s+/g,' ').trim()),element('small',record.kind+' · '+record.id));
-  if (d.warnings?.length) {
-    const warnings=element('aside'); warnings.className='record-warnings';
-    for (const w of d.warnings) {
-      const text=element('p',w.message); text.dataset.warningCode=w.code; warnings.append(text);
-    }
-    root.append(warnings);
+  const primary=element('div'), related=element('div');
+  primary.className='record-primary'; related.className='record-related';
+  root.append(primary,related);
+  if (d.summary) primary.append(fields(d.summary,(k,v)=>annotation(d,k,v)));
+  if (d.render_kind==='economy_karanis_transaction') {
+    renderDates(primary,d.dates?.filter(item=>item.key==='transyear'));
+  } else if (d.render_kind.startsWith('history_') || d.render_kind==='economy_press_group' ||
+      (!d.summary && !['hanson_settlement','itinere_road'].includes(d.render_kind))) {
+    renderDates(primary,d.dates,d.statement_labels);
   }
-  if (Array.isArray(d.notes) && d.notes.length) {
-    const notes=element('aside');
-    notes.className='record-notes';
-    notes.append(...d.notes.map(note=>element('p',note)));
-    root.append(notes);
-  }
-  root.append(fields({'Spatial status':d.geometry_status.replaceAll('_',' '),'Location note':d.geometry_note}));
-  for (const [layer,occ] of Object.entries(d.occurrences || {})) root.append(fields({Layer:layer,'Position basis':occ.position_basis.replaceAll('-',' ')}));
-  renderDates(root,d.dates);
   switch (d.render_kind) {
   case 'hanson_settlement': {
     const native=d.native;
-    root.append(fields({Province:native.Province, Country:native.Country,'Modern name':native['Modern Toponym'],
+    primary.append(fields({Province:native.Province, Country:native.Country,'Modern name':native['Modern Toponym'],
       'Start date':year(native['Start Date']),'End date':year(native['End Date'])}));
     for (const [title,rows] of Object.entries(d.tables||{})) {
       const block=disclosure(title+' ('+rows.length+')');
-      for (const row of rows) block.append(fields(Object.fromEntries(Object.entries(row).filter(([k])=>!['source_row','Primary Key'].includes(k)))));
-      root.append(block);
+      paged(block,rows,row=>fields(Object.fromEntries(Object.entries(row).filter(([k])=>!['source_row','Primary Key'].includes(k)))));
+      related.append(block);
     }
-    root.append(element('h4','Bibliography'));
-    if (d.atlas_reference) reference(root,d.atlas_reference,select);
-    for (const c of d.citations) reference(root,c,select);
-    root.append(button('Open source bibliography',()=>select('hanson:bibliography')));
+    primary.append(element('h4','Bibliography'));
+    if (d.atlas_reference) reference(primary,d.atlas_reference,select);
+    for (const c of d.citations) reference(primary,c,select);
+    primary.append(button('Open source bibliography',()=>select('hanson:bibliography')));
     break;
   }
   case 'hanson_bibliography': {
@@ -206,16 +242,16 @@ export function renderDetail(record,d,neighbors,select,focusRow,sourcesById,brow
       if (entry.note) p.append(element('small',entry.note));
       if (entry.see_row) p.append(button('Full citation',()=>select(record.id,entry.see_row)));
       if (entry.row===focusRow) { p.className='selected-reference'; p.tabIndex=-1; }
-      root.append(p);
+      primary.append(p);
     }
     break;
   }
   case 'itinere_road': {
     const margin=v=>v==null?'unknown':Math.abs(v)+' years';
-    root.append(element('p',roadDates(d)),element('h4','Date uncertainty / margin of error'),
+    primary.append(element('p',roadDates(d)),element('h4','Date uncertainty / margin of error'),
       fields({'Before lower bound':margin(d.date_margins.Low_Date_E),'After upper bound':margin(d.date_margins.Up_Date_E),
-        Certainty:d.native.Segment_s,Description:d.native.Descriptio,Citation:d.native.Citation,Bibliography:d.native.Bibliograp}),
-      button('Open source bibliography',()=>select('itinere:bibliography')),button('Open field definitions',()=>select('itinere:fields')));
+        Certainty:d.native.Segment_s,...(!d.summary && {Description:d.native.Descriptio,Citation:d.native.Citation,Bibliography:d.native.Bibliograp})}),
+      button('Open source bibliography',()=>select('itinere:bibliography',d.native.Bibliograp || '')),button('Open field definitions',()=>select('itinere:fields')));
     break;
   }
   case 'itinere_bibliography': {
@@ -224,19 +260,20 @@ export function renderDetail(record,d,neighbors,select,focusRow,sourcesById,brow
     function show() {
       const q=normalize(filter.value || '');
       list.replaceChildren();
-      for (const entry of d.entries) {
-        if (!normalize(Object.values(entry).join(' ')).includes(q)) continue;
+      const matches=d.entries.filter(entry=>normalize(Object.values(entry).join(' ')).includes(q));
+      if (!matches.length) list.append(element('p','No matching entry in the source bibliography.'));
+      paged(list,matches,entry=>{
         const block=disclosure(entry.title||entry.key); block.dataset.citation=entry.key;
-        block.append(fields(entry)); list.append(block);
-      }
+        block.append(fields(entry)); return block;
+      });
     }
-    filter.oninput=show; show(); root.append(filter,list);
+    filter.value=focusRow || ''; filter.oninput=show; show(); primary.append(filter,list);
     break;
   }
   case 'itinere_fields': {
     for (const block of d.blocks) {
       if (block.paragraph) {
-        const p=element('p',block.paragraph); p.className='field-paragraph'; root.append(p);
+        const p=element('p',block.paragraph); p.className='field-paragraph'; primary.append(p);
       }
       else {
         const table=element('table');
@@ -248,43 +285,43 @@ export function renderDetail(record,d,neighbors,select,focusRow,sourcesById,brow
           }
           table.append(tr);
         });
-        root.append(table);
+        primary.append(table);
       }
     }
     break;
   }
   case 'pleiades_place': {
-    root.append(fields(d.reading));
+    primary.append(fields(d.reading));
     if (d.names.length) {
       const section=disclosure('Attested names ('+d.names.length+')');
-      for (const name of d.names) {
-        const item=fields(name.fields); item.dataset.nameKey=name.key; section.append(item);
-      }
-      root.append(section);
+      paged(section,d.names,name=>{
+        const item=fields(name.fields); item.dataset.nameKey=name.key; return item;
+      });
+      primary.append(section);
     }
     break;
   }
   case 'orbis_place': {
-    root.append(fields(d.native));
-    if (d.geometry_status==='missing_coordinate') root.append(element('p','Unlocated. The source routes reference this node, but the site table supplies no coordinates.'));
+    primary.append(fields(d.native));
+    if (d.geometry_status==='missing_coordinate') primary.append(element('p','Unlocated. The source routes reference this node, but the site table supplies no coordinates.'));
     break;
   }
   case 'hanson_unmatched': {
-    for (const row of d.native) root.append(fields(row));
-    root.append(element('p','The incomplete source key does not identify a city.'));
+    for (const row of d.native) primary.append(fields(row));
+    primary.append(element('p','The incomplete source key does not identify a city.'));
     break;
   }
   case 'orbis_route':
-    root.append(fields(d.native)); break;
+    primary.append(fields(d.native)); break;
   case 'economy_mine': case 'economy_shipwreck': case 'economy_raad_assemblage':
   case 'economy_raad_observation': case 'economy_karanis_transaction': case 'economy_press_group':
   case 'economy_quarry': case 'economy_water_reference':
-    root.append(fields(d.summary)); tableRows(root,d.tables);
-    if (d.normalized_fields) {const block=disclosure('Normalized source fields'); block.append(fields(d.normalized_fields)); root.append(block);}
+    tableRows(related,d.tables);
+    if (d.normalized_fields) {const block=disclosure('Normalized source fields'); block.append(fields(d.normalized_fields)); primary.append(block);}
     break;
   case 'economy_karanis_archive': {
     const {evidence = [], ...crosswalk} = d.crosswalk;
-    root.append(fields(crosswalk));
+    primary.append(fields(crosswalk));
     if (evidence.length) {
       const list=element('ul');
       list.setAttribute('aria-label','Crosswalk evidence');
@@ -294,20 +331,29 @@ export function renderDetail(record,d,neighbors,select,focusRow,sourcesById,brow
         if (locator) item.append(' · '+locator);
         list.append(item);
       }
-      root.append(list);
+      primary.append(list);
     }
-    root.append(button('Browse '+archives.find(a=>a.id===d.archive_source).record_count.toLocaleString('en-US')+' transactions',()=>browse(d.archive_source)));
+    primary.append(button('Browse '+archives.find(a=>a.id===d.archive_source).record_count.toLocaleString('en-US')+' transactions',()=>browse(d.archive_source)));
     break;
   }
   case 'source_note': case 'economy_document_place': case 'economy_raad_type':
-    for (const row of Array.isArray(d.native)?d.native:[d.native]) root.append(fields(row));
-    if (d.summary) root.append(fields(d.summary));
-    tableRows(root,d.tables); break;
+    for (const row of Array.isArray(d.native)?d.native:[d.native]) primary.append(fields(row,(k,v)=>annotation(d,k,v)));
+
+    tableRows(related,d.tables); break;
   case 'history_event': case 'history_person':
-    historical(root,d,select,labelOf,associations); break;
+    historical(related,d,select,labelOf,associations); break;
   default: throw new Error('Unknown record presentation');
   }
-  renderRelations(root,neighbors,select);
+  for (const id of record.correspondences || []) {
+    const text=id.startsWith('pleiades:') ? 'Corresponding Pleiades gazetteer record' : 'Corresponding Hanson settlement record';
+    const link=button(text+' · '+(labelOf(id) || id),()=>select(id));link.dataset.related=id;related.append(link);
+  }
+  renderRelations(related,neighbors,select);
+  if (!related.children.length) related.remove();
+  const position=Object.values(d.occurrences || {}).map(o=>o.position_basis.replaceAll('-',' '));
+  if (position.length) root.append(element('small','Position basis · '+[...new Set(position)].join(', ')));
+  if (d.normalized_fields) root.append(element('small','Two shifted workbook columns have been realigned in the reading view.'));
+
   const original=disclosure('Original source fields');
   original.className='original-source';
   original.ontoggle=()=>{
@@ -319,8 +365,9 @@ export function renderDetail(record,d,neighbors,select,focusRow,sourcesById,brow
   const source=sourcesById?.get(record.source);
   if (source) {
     const cite=element('footer');
-    cite.append(element('strong','Cite this source'),element('p',source.citation),element('small',source.terms));
+    cite.append(element('strong','Cite this source'),element('p',source.citation));
     root.append(cite);
   }
+  const methods=element('a','Methods, source limits & disclaimers ↗'); methods.href='/methods.html#disclaimers';root.append(methods);
   return root;
 }

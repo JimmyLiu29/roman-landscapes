@@ -8,9 +8,9 @@ MIT covers original code and documentation. See [Third-party notices](THIRD-PART
 - **Academic & Technical Guidance**: Fang, Xinjie and Classical Cat Digital Humanities Lab
 - **Live Atlas**: https://romanlandscapes.org
 
-## Atlas v0.2
+## Atlas v0.2.1
 
-The v0.2 catalog contains 75,223 records from 16 active sources, including 23,385 economic evidence records and 324 historical events. Of 1,208 people, 414 have activity or event locations and 944 have biographical locations. The groups overlap by 150 people, leaving 794 with biographical locations only. The historical links reach 383 town nodes. The complete offline package occupies 57,448,450 bytes (54.8 MiB / 57.45 MB).
+The v0.2.1 catalog contains 75,223 records from 16 active sources, including 23,385 economic evidence records and 324 historical events. Of 1,208 people, 414 have activity or event locations and 944 have biographical locations. The groups overlap by 150 people, leaving 794 with biographical locations only. The historical links reach 383 town nodes. The complete offline package occupies 56,927,997 bytes (54.3 MiB / 56.93 MB).
 
 - **Dual Physical Base Maps (Natural Earth `10m`)**:
   - *Simple Geography*: High-contrast land and sea contours across `17°W–55°E, 15°N–63°N`.
@@ -22,9 +22,11 @@ The v0.2 catalog contains 75,223 records from 16 active sources, including 23,38
 - **Maritime & Ferry Network Model (Stanford ORBIS `v2`)**:
   - `584` modeled shipping and ferry routes (`coastal`: 441; `overseas`: 69; `slowover`: 69; `ferry`: 5) linked to `294` located port nodes and `7` documented unresolved node references.
 - **Ancient Gazetteer Search (Pleiades `v4.1`, 2025)**:
-  - `32,665` regional place records and `29,150` joined ancient and modern name variants, supporting ranked, diacritic-insensitive search (e.g., `Roma` / `Rhome`).
-- **Economic evidence**. Explore mines, shipwrecks and cargo, amphora assemblages, Karanis tax rolls, olive oil and wine presses, stone quarries, and water-lifting technologies. Three archives preserve the source order of tax transactions, quarry entries and documentary water references. A collection anchor locates Karanis.
-- **Historical events and people**. Trace Wikidata statements for Roman political and military history from 509 BCE to 565 CE. Separate layers show events, personal activity, and places of birth, death or burial.
+  - `32,665` regional place records + 1 cited unmapped place and `29,150` joined ancient and modern name variants, supporting ranked, diacritic-insensitive search (e.g., `Roma` / `Rhome`).
+- **Economic evidence**:
+  - Explore mines, shipwrecks and cargo, amphora assemblages, Karanis tax rolls, olive oil and wine presses, stone quarries, and water-lifting technologies. Three archives preserve the source order of tax transactions, quarry entries and documentary water references. A collection anchor locates Karanis.
+- **Historical events and people**:
+  - Trace Wikidata statements for Roman political and military history from 509 BCE to 565 CE. Separate layers show events, personal activity, and places of birth, death or burial.
 - **Complete Offline PWA Support**:
   - Deterministic build and checksum-verified local browser storage (Origin Private File System + Service Worker) enabling full offline inspection of all map modes, layers, search indexes, record details, and dataset documentation.
 

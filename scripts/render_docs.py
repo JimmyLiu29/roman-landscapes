@@ -100,57 +100,92 @@ def article(name, source):
     if not chapters or not body[0].startswith('<h2>'):
         raise ValueError('Missing guide headings')
     nav = ' '.join(f'<a href="#{anchor}">{title}</a>' for anchor,title in chapters)
-    return '\n'.join([f'<article id="guide-{name}" hidden>', body[0], f'<nav aria-label="Chapters">{nav}</nav>',
+    return '\n'.join([f'<article id="{name}">', body[0], f'<nav aria-label="Chapters">{nav}</nav>',
                       '<div class="guide-text">', *body[1:], '</div>', '</article>'])
 
 
-def page():
-    html = PAGE.read_text()
-    start = html.index('<article id="guide-methods"')
-    end = html.index('</dialog>', start)
-    guides = [article(name, (ROOT/'docs'/filename).read_text()) for name,filename in
-              [('methods','about-methods.md'), ('datasets','datasets.md')]]
-    return html[:start]+'\n'.join(guides)+'\n'+html[end:]
+DOCUMENTS = ('README.md','docs/datasets.md','docs/data-model.md','docs/runbook.md')
+NATURAL_NAMES = {'land':'Land','rivers':'Rivers and lake centerlines','lakes':'Lakes','relief':'Shaded relief'}
 
 
-def check(directory):
-    html = page()
-    assert html == PAGE.read_text(), 'Guide HTML differs from its Markdown sources'
-    dialog = html.split('<dialog id="guide-dialog"',1)[1].split('</dialog>',1)[0]
-    anchors = re.findall(r'<h3 id="([^"]+)" tabindex="-1">', dialog)
-    links = re.findall(r'<a href="#([^"]+)">', dialog)
-    assert anchors == links and len(set(anchors)) == len(anchors)
-    assert sum(x.startswith('datasets-chapter-') for x in anchors) == 13
-    coverage = html.split('<summary>Sources &amp; map limits</summary>',1)[1].split('</details>',1)[0]
-    guide = (ROOT/'docs/datasets.md').read_text().split('### 2.',1)[0]
-    for section in (coverage, guide):
-        assert '258 relief tiles' in section and '394' in section
+def outputs(directory):
     release = json.loads((directory/'release.json').read_bytes())
     pack = directory/'packs'/release['id']
     sources = json.loads((pack/'sources.json').read_bytes())['sources']
-    with gzip.open(pack/'catalog.json.gz') as f:
-        rows = json.load(f)['records']
-    people = [r['layers'] for r in rows if r['render_kind']=='history_person']
-    with gzip.open(pack/'relations.json.gz') as f:
-        towns = {e['to'] for e in json.load(f) if e['group'] in ('event_town','person_activity_town','person_biography_town')}
-    counts = [len(rows), len(sources), sum(s['accounting'].get('evidence_records',0) for s in sources),
-              sum(r['render_kind']=='history_event' for r in rows),len(people),sum('people' in x for x in people),
-              sum('people-biography' in x for x in people),sum(len(x)==2 for x in people),
-              people.count(['people-biography']),len(towns),release['bytes']]
-    assert counts == [75223,16,23385,324,1208,414,944,150,794,383,57448450], counts
-    for name in ('README.md','docs/datasets.md','docs/data-model.md','web/index.html'):
-        text = (ROOT/name).read_text()
-        for count in counts:
-            assert re.search(r'(?<![\d,])'+f'{count:,}'+r'(?![\d,])',text), (name,count)
-        assert f"{release['bytes']/2**20:.1f} MiB / {release['bytes']/10**6:.2f} MB" in text
+    size = release['bytes']
+    assert size == sum(f['bytes'] for f in release['files'])
+    amount = f'{size:,} bytes ({size/2**20:.1f} MiB / {size/10**6:.2f} MB)'
+    with gzip.open(pack/'catalog.json.gz') as stream:
+        records = json.load(stream)['records']
+    with gzip.open(pack/'relations.json.gz') as stream:
+        edges = json.load(stream)
+    people = [r['layers'] for r in records if r['render_kind']=='history_person']
+    towns = {e['to'] for e in edges if e['group'] in ('event_town','person_activity_town','person_biography_town')}
+    counts = [len(records), len(sources), sum(s['accounting'].get('evidence_records',0) for s in sources),
+              sum(r['render_kind']=='history_event' for r in records),len(people),sum('people' in x for x in people),
+              sum('people-biography' in x for x in people),sum(len(x)==2 for x in people),people.count(['people-biography']),len(towns)]
+    assert counts == [75223,16,23385,324,1208,414,944,150,794,383]
+    files = {}
+    for name in DOCUMENTS:
+        text = (ROOT/name).read_text().replace('The v0.2 catalog','The v0.2.1 catalog').replace('## Atlas v0.2\n','## Atlas v0.2.1\n')
+        text, count = re.subn(r'[\d,]+ bytes \([\d.]+ MiB / [\d.]+ MB\)', amount, text)
+        assert count == 1, name
+        for n in counts:
+            assert re.search(r'(?<![\d,])'+f'{n:,}'+r'(?![\d,])',text), (name,n)
+        text = re.sub(r'Across [\d,]+ detail shards', f"Across {len({r['detail'] for r in records}):,} detail shards", text)
+        text = re.sub(r'The [\d,]+ links include', f'The {len(edges):,} links include', text)
+        files[name] = text
+    about = article('about', (ROOT/'docs/about-methods.md').read_text())
+    guide = article('guide', files['docs/datasets.md'])
+    sizes = {r['id']:r.get('accounting',{}) for r in sources}
+    credits, limitations = [], []
+    for source in sources:
+        key = source['id']
+        title = source.get('label') or 'Natural Earth · '+NATURAL_NAMES[key.removeprefix('natural-earth-')]
+        version = source.get('archive_version') or source['version']
+        counts = sizes[key]
+        inventory = ', '.join(f'{k.replace("_"," ")}: {v:,}' for k,v in counts.items() if type(v) is int)
+        def link(url, label):
+            return f'<a href="{escape(url, quote=True)}" rel="noopener noreferrer" target="_blank">{escape(label)}</a>'
+        credits.append(f'<li><h3>{escape(title)}</h3><p>{escape(str(version))} · {escape(inventory)}</p><p>{escape(source["citation"])}</p>'
+                       f'<p>{link(source["landing_url"],"Source record")} · {link(source["terms_url"],"Source terms")}</p><p>{escape(source["terms"])}</p>')
+        if source.get('notice'):
+            credits.append('<pre>'+escape(source['notice'])+'</pre>')
+        credits.append('</li>')
+        notes = [*source.get('limitations', []), *(n['message'] for n in source.get('warnings', []))]
+        if notes:
+            limitations.append('<h3>'+escape(title)+'</h3><ul>'+''.join('<li>'+escape(n)+'</li>' for n in dict.fromkeys(notes))+'</ul>')
+    page = ['<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
+            '<title>Methods and sources · Roman Landscapes</title><link rel="icon" href="/icon-192.png"><link rel="stylesheet" href="/style.css"></head><body class="methods">',
+            '<main><a href="/">← Back to Atlas</a><h1>Methods and sources</h1><nav aria-label="Contents">',
+            '<a href="#about">About</a> · <a href="#sources">Sources</a> · <a href="#disclaimers">Source limits</a> · <a href="#guide">Dataset Guide</a></nav>',
+            about, '<section id="sources"><h2>Sources and terms</h2><ol id="credits">', *credits, '</ol></section>',
+            '<section id="disclaimers"><h2>Methods and source limits</h2>', *limitations, '</section>', guide, '</main></body></html>']
+    footer = ('<nav class="footer-links" aria-label="Atlas reading"><a href="/methods.html#guide">Dataset Guide</a> · '
+              '<a href="/methods.html#about">About</a><br>\n        '
+              '<a href="/methods.html#sources">Methods, Sources &amp; Disclaimers ↗</a></nav>')
+    files['web/index.html'], replaced = re.subn(r'<nav class="footer-links".*?</nav>', footer, PAGE.read_text(), flags=re.S)
+    assert replaced == 1
+    files['web/methods.html'] = '\n'.join(page)+'\n'
+    return files
+
+
+def check(directory):
+    for name,text in outputs(directory).items():
+        assert (ROOT/name).read_text() == text, name
+    html = (ROOT/'web/methods.html').read_text()
+    assert html.count('<h3 id="guide-chapter-') == 13 and html.count('>Source terms</a>') == 16
+    assert all(f'id="{key}"' in html for key in ('about','guide','sources','disclaimers'))
+    assert '<script' not in html and '258 relief tiles' in html and '394' in html
+    assert all('/methods.html#'+key in PAGE.read_text() for key in ('guide','about','sources'))
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
+    parser.add_argument('--dist', type=Path, default=ROOT/'dist')
     args = parser.parse_args()
-    if args.check:
-        check(ROOT/'dist')
-        print('Verified guide content, chapter focus targets and atlas inventory.')
-    else:
-        PAGE.write_text(page())
+    if not args.check:
+        for name,text in outputs(args.dist).items():
+            (ROOT/name).write_text(text)
+    check(args.dist)

@@ -92,6 +92,17 @@ class AtlasTests(unittest.TestCase):
                 model.gazetteer(b,copy.deepcopy(record),set())
             self.assertEqual(a.details,b.details)
 
+    def test_display_precision_and_native_text(self):
+        native = {'Corrected into dr. A':'4.87654321','Notes':'first_x000D_second','Missing':'NULL',
+                  'Reference':'https://example.org/name.2014-05-29.9987667579'}
+        before = native.copy()
+        self.assertEqual(fields.clean_fields(native), {'Corrected into dr. A':'4.8765','Notes':'first second',
+                         'Missing':'Not stated','Reference':before['Reference']})
+        self.assertEqual(native,before)
+        line = {'type':'LineString','coordinates':[[1.1111112,2],[1.1111113,2]]}
+        self.assertEqual(model.quantize_geometry(line),7)
+        self.assertEqual(len(set(map(tuple,line['coordinates']))),2)
+
     def test_coordinate_priority(self):
         for x,y,expected in [(None,20,'missing_coordinate'),('nan',21,'missing_coordinate'),
                 ('0.0','0','placeholder_zero'),(80,33,'outside_map_bounds'),(12,34,'mapped')]:
@@ -137,8 +148,9 @@ class AtlasTests(unittest.TestCase):
             subprocess.run([ROOT / 'bin' / command], check=True, stdout=subprocess.PIPE)
         release = json.loads((ROOT / 'dist/release.json').read_bytes())
         self.assertEqual(release['app_schema'], 2)
-        self.assertEqual(release['id'], 'atlas-9be34564df52ae5b')
-        self.assertEqual(len(release['files']), 399)
+        self.assertRegex(release['id'], r'^atlas-[a-f0-9]{16}$')
+        self.assertEqual(release['id'], 'atlas-83bc5925d9f2786c')
+        self.assertEqual(len(release['files']), 433)
 
     def test_guide_markup_and_links(self):
         from render_docs import article, inline

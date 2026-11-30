@@ -6,9 +6,20 @@ export async function ready(page) {
   assert.equal(await page.locator('#map-error').isVisible(),false);
 }
 
+export async function dismiss(page) {
+  if (await page.locator('#workspace[open]').count()) await page.locator('#close-record').click();
+}
+export async function searchWorkspace(page) {
+  if (await page.locator('#search-panel').count()) {
+    if (!await page.locator('#search-panel').isVisible()) {
+      await dismiss(page);await page.locator('#search-launch button').click();
+    }
+  }
+}
 export async function openRecord(page,id) {
+  await searchWorkspace(page);
   await page.locator('#search-source').selectOption('');
-  await page.locator('#search-category').selectOption('');
+  if (await page.locator('#search-category').isVisible()) await page.locator('#search-category').selectOption('');
   await page.locator('#search').fill(id);
   await page.locator('#search-results').locator('[data-record="'+id+'"]').click();
   await page.locator('#record-panel[data-loaded="'+id+'"]').waitFor();
@@ -36,17 +47,19 @@ async function follow(page,selector) {
 }
 
 export async function checkGuide(page) {
-  for (const [key,count] of [['methods',3],['datasets',13]]) {
-    await page.locator('[data-guide="'+key+'"]').click();
-    const links=page.locator('#guide-dialog article:visible nav a');
-    assert.equal(await links.count(),count);
-    for (const link of await links.all()) {
-      await link.click();
-      assert.equal('#'+await page.evaluate(()=>document.activeElement.id),await link.getAttribute('href'));
+  const guide=await page.context().newPage();
+  try {
+    const response=await guide.goto(new URL('/methods.html',page.url()).href);
+    assert.equal(response.status(),200);
+    for (const [key,count] of [['about',3],['guide',13]]) {
+      const links=guide.locator('#'+key+' nav a');assert.equal(await links.count(),count);
+      for (const link of await links.all()) {
+        await link.click();assert.equal(new URL(guide.url()).hash,await link.getAttribute('href'));
+      }
     }
-    await page.keyboard.press('Escape');
-    assert(await page.locator('[data-guide="'+key+'"]').evaluate(n=>n===document.activeElement));
-  }
+    assert.equal(await guide.locator('#credits > li').count(),16);
+    assert.equal(await guide.locator('#credits a:not([rel="noopener noreferrer"][target="_blank"])').count(),0);
+  } finally {await guide.close();}
 }
 
 export async function siteCases(page,{test,rows,edges,detail,fixture,release,shot}) {
@@ -55,12 +68,15 @@ export async function siteCases(page,{test,rows,edges,detail,fixture,release,sho
   const layer=id=>page.locator('[data-layer="'+id+'"]');
   await ready(page); await mapHandle(page);
   await test('T-A1',async()=>{
+    await page.waitForFunction(()=>window.atlasTestMap.loaded());await shot(page,'1280-first-screen');
     assert.deepEqual(await page.locator('[data-layer]').evaluateAll(nodes=>nodes.map(n=>[n.dataset.layer,n.checked])),
       [['settlements',true],['roads',true],['maritime',true],['economy',false],['people-biography',false],['people',false],['events',false]]);
+    for (const key of ['maritime','economy']) await page.locator('[data-layer='+key+']').locator('xpath=../..').locator('summary').click();
     await page.locator('[data-sublayer=ports]').check();
     for (const name of ['economy','events','people','people-biography']) await layer(name).check();
     await page.locator('#economy-category').selectOption('Mining and metals');
     await openRecord(page,town.id);
+    await page.locator('#view-map').click();
     await page.locator('#map canvas').press('ArrowRight');
     await page.getByRole('button',{name:'Zoom in',exact:true}).click();
     await page.waitForFunction(()=>!window.atlasTestMap.isMoving());
@@ -77,7 +93,7 @@ export async function siteCases(page,{test,rows,edges,detail,fixture,release,sho
     await page.mouse.move(b.x+b.width/2+48,b.y+b.height/2-32,{steps:7});await page.mouse.up();
     await page.waitForFunction(()=>!window.atlasTestMap.isMoving());
     assert.notEqual((await state()).position,before.position);
-    await page.locator('#reset').click();await page.locator('#close-record').click();
+    await page.locator('#reset').click();await page.locator('#clear-selection').click();
     return before;
   });
   await test('T-A2',async()=>{
@@ -97,13 +113,13 @@ export async function siteCases(page,{test,rows,edges,detail,fixture,release,sho
         }
       }
       assert(record && query,'Missing example for '+name);
-      await page.locator('#search-source').selectOption(record.source);await page.locator('#search').fill(query);
+      await searchWorkspace(page);await page.locator('#search-source').selectOption(record.source);await page.locator('#search').fill(query);
       const option=page.locator('#search-results [data-record="'+record.id+'"]');
       // Common native identifiers may refer to more than one record.
       await page.waitForTimeout(180);
       while (!await option.count() && await page.locator('#more-results').isVisible()) await page.locator('#more-results').click();
       await option.click(); await page.locator('#record-panel[data-loaded="'+record.id+'"]').waitFor();
-      await page.locator('#close-record').click();assert(await page.locator('#search').evaluate(n=>n===document.activeElement));
+      await page.locator('#close-record').click();assert(await page.locator('#search-launch button').evaluate(n=>n===document.activeElement));
       checked.push({source:record.source,field:name || 'route ID'});
     }
     return checked;
@@ -118,19 +134,19 @@ export async function siteCases(page,{test,rows,edges,detail,fixture,release,sho
     }
     assert.equal(kinds.size,23);
     for (const d of release.datasets.filter(d=>d.group==='economy')) {
-      await page.locator('#search').fill('');await page.locator('#search-source').selectOption(d.id);
+      await searchWorkspace(page);await page.locator('#search').fill('');await page.locator('#search-source').selectOption(d.id);
       const archive=release.archives.find(a=>a.id===d.id);
       const count=archive?.record_count ?? rows.filter(r=>r.source===d.id).length;
-      assert.equal(await page.locator('#search-status').textContent(),count+(count===1?' result':' results'));
+      assert.equal(await page.locator('#search-status').textContent(),archive ? 'Showing 1–25 of '+count.toLocaleString('en-US')+' records in source order' : 'Showing '+Math.min(count,25)+' of '+count.toLocaleString('en-US')+' results');
       await page.locator('#search-results button').first().click();
       await page.locator('#record-panel[data-loaded]').waitFor();
     }
     for (const a of release.archives) {
       for (const way of ['sidebar','dropdown']) {
-        if (way==='sidebar') await page.locator('[data-archive="'+a.id+'"]').click();
+        if (way==='sidebar') {await dismiss(page);await page.locator('[data-archive="'+a.id+'"]').click();}
         else {await page.locator('#search').fill(''); await page.locator('#search-source').selectOption(''); await page.locator('#search-source').selectOption(a.id);}
-        assert.equal(await page.locator('#search-status').textContent(),a.record_count+' results');
-        for (const n of a.collection_notices) assert((await page.locator('#collection-notices').innerText()).includes(n.message));
+        assert.equal(await page.locator('#search-status').textContent(),'Showing 1–25 of '+a.record_count.toLocaleString('en-US')+' records in source order');
+        assert.equal(await page.locator('#category-label').isVisible(),new Set(rows.filter(r=>r.source===a.id).map(r=>r.category || r.kind)).size>1);
         await page.locator('#more-results').click();
         const expected=rows.filter(r=>r.archive===a.id).sort((a,b)=>a.source_order-b.source_order).slice(0,50).map(r=>r.id);
         assert.deepEqual(await page.locator('#search-results button').evaluateAll(ns=>ns.map(n=>n.dataset.record)),expected);
@@ -144,7 +160,7 @@ export async function siteCases(page,{test,rows,edges,detail,fixture,release,sho
     }
     await openRecord(page,'shipwrecks:unmatched');
     assert.equal((await detail(rows.find(r=>r.id==='shipwrecks:unmatched'))).native.length,3);
-    assert.equal(await body.locator(':scope > section > dl').count(),4);
+    assert.equal(await body.locator('.record-primary > dl').count(),3);
     const data={amphorae:0,objects:0,presses:0,regnal:[],normalized:[],water:0};
     for (const r of rows.filter(r=>r.source.startsWith('oxford-'))) {
       const d=await detail(r);
@@ -156,7 +172,7 @@ export async function siteCases(page,{test,rows,edges,detail,fixture,release,sho
       if (d.warnings?.some(w=>w.code==='karanis_regnal_42339')) {
         data.regnal.push(d.native.source_row); await openRecord(page,r.id);
         assert.equal(await body.locator('dt').filter({hasText:'Corrected into'}).count(),2);
-        assert(await body.locator('[data-warning-code=karanis_regnal_42339]').isVisible());
+        assert(await body.getByText('(anomalous Excel serial in source)',{exact:true}).isVisible());
       }
       if (d.render_kind==='economy_press_group') data.presses+=Number(d.native.presses||0);
       if (d.warnings?.some(w=>w.code==='water_lost_greek')) data.water++;
@@ -217,11 +233,11 @@ export async function siteCases(page,{test,rows,edges,detail,fixture,release,sho
       ['selected-point',{'circle-radius':7,'circle-color':'#f0e442','circle-stroke-color':'#111111','circle-stroke-width':2}],
       ['selected-line-casing',{'line-width':6,'line-color':'#111111'}],
       ['selected-line',{'line-width':3,'line-color':'#f0e442'}]]});
-    assert.equal((await highlight()).length,2);await layer('people').uncheck();assert.equal((await highlight()).length,1);
-    await layer('people-biography').uncheck();assert.equal((await highlight()).length,2);assert(await page.locator('#selection-notice').isVisible());
+    await page.locator('#view-map').click();assert.equal((await highlight()).length,2);await layer('people').uncheck();assert.equal((await highlight()).length,1);
+    await layer('people-biography').uncheck();assert.equal((await highlight()).length,2);assert.equal(await page.locator('#selection-notice').getAttribute('hidden'),null);
     await layer('people').check();await openRecord(page,'wikidata:Q1407');
-    assert(await page.locator('#selection-notice').isVisible());await layer('people-biography').check();
-    assert.equal(await page.locator('#selection-notice').isVisible(),false);
+    assert.equal(await page.locator('#selection-notice').getAttribute('hidden'),null);await page.locator('#view-map').click();await layer('people-biography').check();
+    assert.notEqual(await page.locator('#selection-notice').getAttribute('hidden'),null);
     const actium=rows.find(r=>r.layers.includes('events') && r.label.includes('Actium'));
     await openRecord(page,actium.id);
     const person=await follow(page,'[data-related^="wikidata:"]'); await follow(page,'[data-related="'+actium.id+'"]');
@@ -229,12 +245,14 @@ export async function siteCases(page,{test,rows,edges,detail,fixture,release,sho
     let supporting;
     for (const r of people) if ((await detail(r)).dated_supporting_events?.some(e=>!e.event_record_id)) {supporting=r;break;}
     assert(supporting); await openRecord(page,supporting.id);
+    const labels=(await detail(supporting)).statement_labels || {};
+    const named=id=>labels[id]?labels[id]+' ('+id+')':id;
     const item=(await detail(supporting)).dated_supporting_events.find(e=>!e.event_record_id);
     assert((await body.textContent()).includes(String(item.event_revision)));
     const section=body.locator('details').filter({has:page.getByText(item.event_label+' · '+item.event_qid,{exact:true})}).first();
     await section.locator('summary').first().click();
     for (const [prop,statements] of Object.entries(item.date_statements)) {
-      const blocks=section.locator('details').filter({has:page.getByText(item.event_qid+' · '+prop+' · revision '+item.event_revision,{exact:true})});
+      const blocks=section.locator('details').filter({has:page.getByText(named(item.event_qid)+' · '+named(prop)+' · revision '+item.event_revision,{exact:true})});
       assert.equal(await blocks.count(),statements.length);
       await blocks.first().locator('summary').click();
       const visible=await blocks.first().innerText();assert(visible.includes(String(item.event_revision)));
@@ -280,24 +298,16 @@ export async function siteCases(page,{test,rows,edges,detail,fixture,release,sho
       }
       await shot(page,'map-'+width);
       if (width===1280) {
-        await page.locator('[data-guide=datasets]').click();await shot(page,'dataset-guide');await page.keyboard.press('Escape');
+        const guide=await page.context().newPage();await guide.goto(new URL('/methods.html',page.url()).href);
+        await shot(guide,'dataset-guide');await guide.close();
       }
       await openRecord(page,'wikidata:Q1048');
       if (width===390) {
-        const box=await page.locator('#record-panel').boundingBox();assert(Math.abs(box.y+box.height-844)<2);
+        const box=await page.locator('#workspace').boundingBox();assert(box.width<=390 && box.height<=844*.9+1 && box.y>0);
         assert((await page.locator('#close-record').boundingBox()).height>=44);
-        await page.locator('#close-record').click();
-        const warningRow=rows.find(r=>r.render_kind==='economy_karanis_transaction');
-        await openRecord(page,warningRow.id);
-        Object.assign(narrow,await page.evaluate(() => ({
-          warning:getComputedStyle(document.querySelector('.record-warnings')).display,
-          attributionRepeat:getComputedStyle(document.querySelector('.maplibregl-ctrl-attrib-button')).backgroundRepeat,
-          searchHeights:['#search','#search-source','#search-category'].map(s=>document.querySelector(s).getBoundingClientRect().height)
-        })));
-        assert.equal(narrow.warning,'block'); assert.equal(narrow.attributionRepeat,'no-repeat');
-        assert(narrow.searchHeights.every(h=>h>=44));
-        await shot(page,'narrow-detail');
-        await page.locator('#close-record').click();
+        await shot(page,'narrow-detail');await dismiss(page);
+        assert.equal(await page.locator('.legend-drawer').evaluate(n=>n.open),false);
+        await page.locator('.legend-drawer summary').click();
         const legend=page.locator('[data-group=economy] > span:visible');
         const categories=await page.locator('#economy-category option').evaluateAll(ns=>ns.map(n=>n.value).filter(Boolean));
         assert.equal(categories.length,5);
@@ -312,10 +322,183 @@ export async function siteCases(page,{test,rows,edges,detail,fixture,release,sho
       }
       await page.locator('#close-record').click();
     }
-    await page.setViewportSize({width:1280,height:800});await page.locator('#credits').evaluate(n=>n.closest('details').open=true);
-    assert.equal(await page.locator('#credits > li').count(),16);
-    assert.equal(await page.locator('#credits a:not([rel="noopener noreferrer"][target="_blank"])').count(),0);
-    await page.locator('#credits').evaluate(n=>n.closest('details').open=false);
+    await page.setViewportSize({width:1280,height:800});await checkGuide(page);
     return {widths:[1280,390],narrow,sourceCredits:16,guideChapters:13};
   });
+}
+
+export async function workspaceCases(page,{test,rows,fixture,shot,detail}) {
+  const town=rows.find(r=>r.label==='Roma' && r.layers.includes('settlements'));
+  const panel=page.locator('#record-panel');
+  await mapHandle(page);
+  await test('Workspace geometry and search',async()=>{
+    await dismiss(page);await page.setViewportSize({width:1280,height:800});
+    while (await page.locator('.layer-control details[open]').count()) await page.locator('.layer-control details[open] summary').first().click();
+    await page.locator('#reset').click();await page.waitForFunction(()=>window.atlasTestMap.loaded());
+    await page.locator('main > aside').evaluate(el=>el.scrollTop=0);
+    const first=page.locator('#query-launch,#search-launch button,.base-controls label,#reset,[data-layer],[data-archive],.archive-anchor,#download,.footer-links a');
+    const bounds=await first.evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().bottom));
+    assert(bounds.length>=20 && Math.max(...bounds)<=800,JSON.stringify(bounds));
+    assert.equal(await page.locator('.city-labels [data-rank="1"]').count(),fixture?1:14);
+    await page.locator('#city-names').uncheck();assert(await page.locator('.city-labels').isHidden());
+    await page.locator('#city-names').check();await shot(page,'1280-cities');
+    await page.setViewportSize({width:1440,height:900});await shot(page,'1440-cities');
+    await page.locator('#search-launch button').click();
+    assert.match(await page.locator('#search-status').innerText(),/Enter a place/);
+    await dismiss(page);await page.locator('#query-launch').fill('Roma');
+    await page.locator('#search-results [data-record="'+town.id+'"]').click();
+    await panel.locator('h3').waitFor();await page.locator('#view-map').click();
+    assert(await page.locator('#workspace').isHidden());
+    assert(await page.locator('#selection-pill').isVisible());await shot(page,'1440-selected');
+    await page.locator('#restore-record').click();await page.locator('#back-record').click();
+    assert.equal(await page.locator('#search').inputValue(),'Roma');await dismiss(page);
+    await page.locator('#query-launch').fill('');
+    await page.locator('#query-launch').press('Enter');await dismiss(page);
+    if (!fixture) {
+      await searchWorkspace(page);
+      for (const [query,src,kind] of [['Via Appia','itinere','itinere_road'],['Via Egnatia','itinere','itinere_road'],
+        ['Tabula Peutingeriana','itinere','itinere_road'],['Artemis','oxford-shipwrecks','economy_shipwreck'],
+        ['P.Mich. 224 5362','oxford-karanis','economy_karanis_transaction']]) {
+        await page.locator('#search-source').selectOption(src);await page.locator('#search').fill(query);
+        const allowed=rows.filter(r=>r.render_kind===kind &&
+          (query==='P.Mich. 224 5362' ? /224, line 5362/.test(r.label) : r.search_terms?.toLowerCase().includes(query.toLowerCase()))).map(r=>r.id);
+        assert(allowed.length>0);
+        await page.waitForFunction(ids=>[...document.querySelectorAll('#search-results button')].some(b=>ids.includes(b.dataset.record)),allowed);
+      }
+      for (const [q,target] of [['Rome',town.id],['Caesar','wikidata:Q1048'],['Athens','hanson:Hanson2016_14']]) {
+        await page.locator('#search-source').selectOption('');await page.locator('#search').fill(q);
+        await page.waitForFunction(({target,q})=>[...document.querySelectorAll('#search-results button')].slice(0,q==='Caesar'?10:1).some(b=>b.dataset.record===target),{target,q});
+      }
+      await page.locator('#search').fill('Sack of Rome');
+      await page.waitForFunction(()=>[...document.querySelectorAll('#search-results button')].filter(b=>b.firstChild.textContent==='Sack of Rome').length===4);
+      const labels=await page.locator('#search-results button').evaluateAll(ns=>ns.filter(n=>n.firstChild.textContent==='Sack of Rome').map(n=>n.textContent));
+      assert.equal(new Set(labels).size,4);await shot(page,'1440-search');
+      await page.locator('#search').fill('Ain Hammam');
+      await page.waitForFunction(()=>[...document.querySelectorAll('#search-results button')].filter(b=>b.firstChild.textContent==='Ain Hammam').length===2);
+      const presses=await page.locator('#search-results button').allInnerTexts();assert(presses.some(t=>t.includes('3 presses')) && presses.some(t=>t.includes('5 presses')));
+      await page.locator('#search-source').selectOption('oxford-shipwrecks');
+      for (const word of ['marble','Artemis']) {
+        await page.locator('#search').fill(word);
+        const wreck=page.locator('#search-results [data-record="shipwrecks:wreck:107"]');
+        await page.waitForFunction(()=>[...document.querySelectorAll('#search-results button')].some(b=>b.dataset.record.startsWith('shipwrecks:')));
+        while (!await wreck.count() && await page.locator('#more-results').isVisible()) await page.locator('#more-results').click();
+        await wreck.waitFor();
+      }
+      await openRecord(page,'mines:1');assert.match(await panel.innerText(),/bronze tablets/i);
+      for (const [id,pattern] of [['water:row:10',/corrupted.*source CSV/],['karanis:transaction:2584',/anomalous Excel serial/],
+        ...[10,157,158,164].map(n=>['raad:southampton:'+n,/anomalous Excel date serial/])]) {
+        await openRecord(page,id);assert.match(await panel.locator('.cell-note').first().innerText(),pattern);
+      }
+      await openRecord(page,'raad:southampton:1');
+      const ads=panel.locator('dt').filter({hasText:'ADS link'}).locator('xpath=following-sibling::dd[1]/a');
+      assert.match(await ads.getAttribute('href'),/^https?:/);
+      assert.equal(await ads.getAttribute('rel'),'noopener noreferrer');assert.equal(await ads.getAttribute('target'),'_blank');
+      await openRecord(page,'shipwrecks:wreck:107');assert.match(await panel.innerText(),/Artemis/);assert.match(await panel.innerText(),/marble/i);
+      await openRecord(page,'karanis:transaction:8221');
+      const bracket=await panel.locator('dt').filter({hasText:'Brackets'}).locator('xpath=following-sibling::dd[1]').innerText();
+      const term=bracket.match(/\d{3,}/)?.[0] || bracket.split(/\s+/).find(w=>w.length>3);
+      await searchWorkspace(page);await page.locator('#search-source').selectOption('oxford-karanis');await page.locator('#search').fill(term);
+      await page.locator('[data-record="karanis:transaction:8221"]').first().waitFor();
+      await openRecord(page,town.id);
+      const monument=panel.locator('details').filter({has:page.getByText('Monuments (236)',{exact:true})});
+      await monument.locator('summary').click();assert.equal(await monument.locator('dl').count(),25);
+      await monument.getByText('Show 25 more').click();assert.equal(await monument.locator('dl').count(),50);
+      await followTo(page,'wikidata:Q1405');await shot(page,'1440-augustus');
+      assert.equal(await panel.locator('.record-warnings,.record-notes').count(),0);
+      for (const k of ['Description','Birth','Death']) assert((await panel.locator('dt').filter({hasText:new RegExp('^'+k+'$')}).first().boundingBox()).y<800);
+      await followTo(page,'wikidata:Q160387');await followTo(page,'pleiades:530771');
+      for (const id of ['wikidata:Q160387','wikidata:Q1405',town.id]) {
+        await page.locator('#back-record').click();await page.locator('#record-panel[data-loaded="'+id+'"]').waitFor();
+      }
+      assert.equal(await page.locator('[data-related="pleiades:423025"]').count(),1);
+      await page.locator('[data-related="pleiades:423025"]').click();await page.locator('[data-related="'+town.id+'"]').waitFor();
+    }
+    await dismiss(page);
+    return {railControls:bounds.length,lowestControl:Math.max(...bounds)};
+  });
+  await test('Overlap and narrow archives',async()=>{
+    await page.setViewportSize({width:1280,height:800});
+    for (const layer of await page.locator('[data-layer]').all()) await layer.check();
+    for (const name of ['economy','maritime']) {
+      const options=page.locator('[data-layer='+name+']').locator('xpath=../..').locator('details');
+      if (!await options.evaluate(n=>n.open)) await options.locator('summary').click();
+    }
+    await page.locator('#economy-category').selectOption('');
+    await page.locator('[data-sublayer=ports]').uncheck();
+    await openRecord(page,town.id);await dismiss(page);
+    await page.waitForFunction(()=>window.atlasTestMap.loaded());
+    const point=await page.evaluate(coords=>{const {x,y}=window.atlasTestMap.project(coords);return {x,y};},town.bbox.slice(0,2));
+    // Click the eastern half of the settlement marker at regional zoom.
+    const marker=fixture?point:{x:Math.round(point.x)+3,y:Math.round(point.y)-1};
+    await page.locator('#map canvas').click({position:marker});
+    const buttons=page.locator('#overlap-records button');
+    assert.equal(await buttons.first().getAttribute('data-record'),town.id);
+    const count=await buttons.count();if (!fixture) assert.equal(count,529,JSON.stringify(await page.locator('#overlap-filters button').allInnerTexts()));
+    await shot(page,'1280-overlap');
+    const chips=page.locator('#overlap-filters button');
+    if (count>8) {
+      assert(await chips.count()>2);
+      await chips.nth(1).click();assert(await buttons.count()<count);
+      await buttons.first().click();await page.locator('#back-record').click();assert(await buttons.count()<count);
+      await chips.first().click();assert.equal(await buttons.count(),count);
+    }
+    async function pickedRoad() {
+      const id=await buttons.evaluateAll((nodes,ids)=>nodes.map(n=>n.dataset.record).find(id=>ids.includes(id)),
+        rows.filter(r=>r.layers.includes('roads')).map(r=>r.id));
+      assert(id);
+      await page.locator('#overlap-records [data-record="'+id+'"]').click();
+      await panel.locator('h3').waitFor();
+      await page.locator('#view-map').click();assert(await page.locator('#selection-pill').isVisible());
+      assert(await page.evaluate(async()=>(await window.atlasTestMap.getSource('selected-record').getData()).features.some(f=>f.geometry.type.includes('LineString'))));
+      await shot(page,'1280-route-selected');await page.locator('#restore-record').click();
+      assert.equal(await panel.getAttribute('data-loaded'),id);
+      await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:new URL(page.url()).origin});
+      await page.locator('#copy-link').click();await page.getByRole('button',{name:'Link copied'}).waitFor();
+      assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),page.url());
+      if (!fixture) {
+        await panel.getByRole('button',{name:'Open source bibliography'}).click();
+        await page.locator('#record-panel[data-loaded="itinere:bibliography"]').waitFor();
+        const bibliography=page.getByRole('searchbox',{name:'Search bibliography'});
+        assert.equal(await bibliography.inputValue(),(await detail(rows.find(r=>r.id===id))).native.Bibliograp || '');
+        await page.locator('#back-record').click();
+      }
+      await page.locator('#back-record').click();
+    }
+    await pickedRoad();
+    const dialog=await page.locator('#workspace').boundingBox();
+    await page.mouse.click(dialog.x+dialog.width+4,Math.min(790,dialog.y+20));assert(await page.locator('#workspace').isHidden());
+    assert(await panel.isHidden());
+    for (const [width,height] of [[390,844],[320,640]]) {
+      await page.setViewportSize({width,height});
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
+      assert((await page.locator('#map').boundingBox()).height>=240);
+      assert.equal(await page.locator('.legend-drawer').evaluate(n=>n.open),false);
+      assert(await page.locator('.maplibregl-ctrl-attrib').evaluate(n=>n.classList.contains('maplibregl-compact') && !n.classList.contains('maplibregl-compact-show')));
+      await page.evaluate(()=>scrollTo(0,0));await shot(page,width+'-legend');
+      await page.locator('[data-archive="oxford-karanis"]').click();
+      const pos=await page.evaluate(()=>scrollY);
+      await page.locator('#search-results button').first().click();
+      await panel.locator('h3').waitFor();assert.equal(await page.evaluate(()=>scrollY),pos);await dismiss(page);
+    }
+    await page.setViewportSize({width:1280,height:800});await page.locator('[data-archive="oxford-karanis"]').click();
+    await shot(page,'1280-archive');await dismiss(page);
+    const cold=await page.context().newPage(), id=fixture?'demo:wreck':'shipwrecks:wreck:107';
+    await cold.goto(new URL('/#record='+encodeURIComponent(id),page.url()).href);
+    await cold.locator('#record-panel[data-loaded="'+id+'"]').waitFor({timeout:90000});
+    assert.equal(new URL(cold.url()).hash,'#record='+encodeURIComponent(id));await cold.close();
+    return {count,cold:id};
+  });
+}
+
+async function followTo(page,id) {
+  const list=page.locator('#record-content [data-related="'+id+'"]');
+  if (!await list.count()) {
+    for (const group of await page.locator('.record-related > details').all()) {
+      await group.evaluate(el=>el.open=true);
+      const more=group.getByText('Show 25 more',{exact:true});
+      while (!await list.count() && await more.isVisible()) await more.click();
+      if (await list.count()) break;
+    }
+  }
+  await follow(page,'[data-related="'+id+'"]');
 }

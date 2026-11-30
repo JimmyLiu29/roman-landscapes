@@ -1,4 +1,5 @@
 """Typed presentation fields, preserving the native source values separately."""
+from decimal import Decimal, localcontext
 import math
 import re
 from foundation import inside
@@ -26,6 +27,26 @@ def warnings(codes):
     return [{'code': code, 'message': WARNING_CATALOG[code]} for code in sorted(set(codes))]
 
 
+ESCAPE = re.compile(r'_x([0-9a-fA-F]{4})_')
+LONG_DECIMAL = re.compile(r'(?<![\w./-])[+-]?\d+\.\d+(?![\w./-])')
+
+
+def reading_value(value, places=6):
+    if not isinstance(value, str):
+        return value
+    def decimal(match):
+        if len(match[0].partition('.')[2]) <= places:
+            return match[0]
+        with localcontext() as ctx:
+            ctx.prec = len(match[0]) + places
+            return format(Decimal(match[0]), f'.{places}f').rstrip('0').rstrip('.') or '0'
+    value = ESCAPE.sub(lambda m: chr(int(m[1], 16)), value)
+    value = ' '.join(re.sub(r'[\x00-\x1f\x7f]', ' ', value).split())
+    if value == 'NULL':
+        return 'Not stated'
+    return LONG_DECIMAL.sub(decimal, value)
+
+
 def clean_fields(row, html_fields=frozenset()):
     result = {}
     for key, value in row.items():
@@ -38,6 +59,7 @@ def clean_fields(row, html_fields=frozenset()):
                 value = 'Unspecified'
         else:
             value = ' '.join(re.sub(r'[\x00-\x1f\x7f]', ' ', value).split())
+        value = reading_value(value, 4 if key.startswith('Corrected into dr.') else 6)
         if value:
             result[key] = value
     return result
@@ -65,7 +87,7 @@ def date_item(key, raw, *, label=None, year=None, precision=None, calendar=None,
             display = '0 (source value)'
         elif year is not None:
             display = f'{abs(year)} {"BCE" if year < 0 else "CE"}'
-    return dict(key=key, label=label or key, display=display, raw=raw, year=year,
+    return dict(key=key, label=label or key, display=reading_value(display), raw=raw, year=year,
                 precision=precision, calendar=calendar, qualifiers=list(qualifiers),
                 sentinel=sentinel, basis=basis, statement_id=statement_id)
 

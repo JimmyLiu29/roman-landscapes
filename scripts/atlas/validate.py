@@ -9,7 +9,7 @@ import re
 
 from atlas.accounts import Accounts
 from atlas.fields import WARNING_CATALOG
-from atlas.model import ARCHIVES, GROUPS, LAYERS, RENDER_KINDS, bounds
+from atlas.model import ARCHIVES, GROUPS, LAYERS, RENDER_KINDS, bounds, shard_size
 
 COUNTS = dict(zip(('hanson-cities','itinere','orbis-maritime','pleiades','oxford-mines','oxford-shipwrecks',
                    'raad','oxford-karanis','oxford-presses','oxford-quarries','oxford-water','wikidata-history'),
@@ -125,10 +125,19 @@ def verify_pack(out, reports=None):
     for r in rows:
         source = r['source']
         rank = ranks[source]
-        name = f'details-{source}-{rank//200:03d}.json.gz'
+        if source == 'wikidata-history':
+            name = r['detail']
+            if name not in shards:
+                number = sum(k.startswith('details-wikidata-history-') for k in shards)
+                assert name == f'details-{source}-{number:03d}.json.gz'
+            else:
+                assert name == previous
+        else:
+            name = f'details-{source}-{rank//shard_size(source):03d}.json.gz'
+        previous = name
         ranks[source] += 1
         assert type(r['source_order']) is int and r['source_order'] == ranks[source] and r['detail'] == name
-        assert 'layer' not in r and isinstance(r['layers'], list) and all(r[k] for k in ('id','label','kind'))
+        assert 'layer' not in r and isinstance(r['layers'], list) and all(r[k] for k in ('id','label','kind','meta'))
         if source not in ('hanson-cities','itinere','pleiades','orbis-maritime'):
             assert r['category']
         if r.get('archive'):
@@ -153,11 +162,16 @@ def verify_pack(out, reports=None):
     statuses, positions, notices = defaultdict(Counter), Counter(), Counter()
     accounts = Accounts()
     for name, ids in shards.items():
+        if name.startswith('details-wikidata-history-'):
+            assert len(gzip.decompress((pack/name).read_bytes())) <= 3_000_000
         batch = read(pack/name)
-        assert set(batch) == ids and len(ids) <= 200
+        assert set(batch) == ids and len(ids) <= shard_size(index[next(iter(ids))]['source'])
         for key, d in batch.items():
             r = index[key]
             kind = r['render_kind']
+            if 'summary' in d:
+                assert isinstance(d['summary'], list) and all(len(pair) == 2 for pair in d['summary'])
+                assert len(dict(d['summary'])) == len(d['summary'])
             assert d['id'] == key and d['render_kind'] == kind and 'native' in d
             assert set(PAYLOAD[kind].split()) <= d.keys(), (key, kind)
             assert 'position_basis' not in d and 'history_geometries' not in d
@@ -192,9 +206,9 @@ def verify_pack(out, reports=None):
         assert set(e) == {'from','to','group','role','basis','source'} and e['basis']
         assert e['to'] in index and index[e['from']]['source'] == e['source']
     groups = Counter(e['group'] for e in edges)
-    assert tuple(groups[g] for g in GROUPS) == (1168,71,1469,1469,197,622,387,812,2044,613,17053)
+    assert tuple(groups[g] for g in GROUPS) == (1168,71,1469,1469,197,622,387,808,2044,613,17053)
     assert set(groups) == set(GROUPS)
     assert [groups[g] for g in ('maritime_endpoint','economic_place','findspot_assemblage','amphora_type','event_town','archive_member')] == [1168,71,1469,1469,387,17053]
-    assert groups['person_activity_town'] + groups['person_biography_town'] == 2856
+    assert groups['person_activity_town'] + groups['person_biography_town'] == 2852
     return dict(release=v, files=len(files), shards=len(shards), bytes=release['bytes'], max_file_bytes=max(f['bytes'] for f in files),
                 catalog=dict(ranks), layers=POINTS, geometry_status=dict(statuses), relations=groups, position_basis=positions)

@@ -1,3 +1,4 @@
+import { cityLabels } from './city-labels.js';
 import { searchIndex } from './search.js';
 import { element, renderDetail } from './details.js';
 
@@ -33,7 +34,8 @@ export function relationIndex(edges,byID) {
 }
 
 export async function mountFoundation(map,release,load,preferences={},persist=()=>{},sourcesById=new Map(),reloadAtlas) {
-  const {datasets,groups,archives}=registry(release);
+  const {datasets,groups:mapGroups,archives}=registry(release);
+  const groups=map ? mapGroups : [];
   if (!datasets.length) return;
   const sources=new Map(datasets.map(d=>[d.id,d.label]));
   const files=groups.flatMap(g=>g.sources);
@@ -68,7 +70,7 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
   function effective(group) {
     if (!group?.tier) return;
     const mode=state.tiers[group.id];
-    const value=mode==='auto'?group.tier.atZoom(map.getZoom()):mode;
+    const value=mode==='auto'?group.tier.atZoom(map?.getZoom() ?? 3):mode;
     return group.tier.options.find(option=>option.id===value);
   }
   function allowed(layer,props) {
@@ -92,32 +94,64 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
     highlighted=key;
     const geometries=shownLayers.map(layer=>selected.detail.occurrences[layer].geometry);
     if (!geometries.length && selected?.detail.geometry_status==='selected_only') geometries.push(selected.detail.geometry);
-    map.getSource('selected-record').setData({type:'FeatureCollection',features:geometries.map(geometry=>({
+    map?.getSource('selected-record')?.setData({type:'FeatureCollection',features:geometries.map(geometry=>({
       type:'Feature',properties:{id:selected.record.id},geometry
     }))});
   }
-  function revealPanel() {
-    if (matchMedia('(max-width:740px)').matches) $('.map-panel').scrollIntoView({block:'start'});
-    else $('#record-panel').scrollIntoView({block:'nearest'});
+  const dialog=$('#workspace'), bodyScroll=$('.workspace-body'), trail=[];
+  let view=null, opener=null, overlapGroup='', minimizedScroll=0, focusReference=null;
+  const subtitle=r=>r.meta || (r.kind+' · '+r.id);
+  const titleOf=entry=>entry.type==='search'?'results':entry.type==='picker'?entry.count+' records here':byID.get(entry.id)?.label;
+  function snapshot() {
+    if (!view) return null;
+    return {type:view,id:$('#record-panel').dataset.record,row:focusReference,scroll:bodyScroll.scrollTop,
+      count:overlap.length,overlap,overlapGroup,q:$('#search').value,source:filter.value,category,shown};
   }
-  function showPicker(reveal=false) {
-    const focus=choices.contains(document.activeElement)?document.activeElement.dataset.record:null;
-    const hits=overlap.filter(hit=>allowed(hit.layer,hit.props) || hit.record.layers.some(l=>allowed(l,attributes.get(hit.record.id+'#'+l))));
-    picker.hidden=hits.length<2;
-    choices.replaceChildren();
-    if (picker.hidden) return;
-    $('#overlap-count').textContent=hits.length+' overlapping records at this location';
-    for (const {record} of hits) {
-      const button=element('button',record.label);
-      button.dataset.record=record.id;
-      button.append(element('small',sources.get(record.source)+' · '+(record.category || record.kind)));
-      button.setAttribute('aria-pressed',String($('#record-panel').dataset.record===record.id));
-      button.onclick=()=>select(record.id,null,'picker');
-      choices.append(button);
-      if (record.id===focus) button.focus({preventScroll:true});
+  function enter(type,remember=true) {
+    if (remember && view) trail.push(snapshot());
+    if (!dialog.open) {
+      if (!view) opener=document.activeElement;
+      dialog.showModal();
     }
-    if (reveal) revealPanel();
+    view=type;
+    $('#selection-pill').hidden=true;
+    $('#search-panel').hidden=type!=='search';picker.hidden=type!=='picker';$('#record-panel').hidden=type!=='detail';
+    $('#view-map').hidden=$('#copy-link').hidden=true;
+    $('#back-record').hidden=!trail.length;
+    if (trail.length) $('#back-record').textContent='← Back to '+titleOf(trail.at(-1));
+    bodyScroll.scrollTop=0;
   }
+  function recordHash(id) {
+    const url=new URL(location.href);url.hash=id?'record='+encodeURIComponent(id):'';
+    history.replaceState(null,'',url);
+  }
+  function clear() {
+    ++generation; selected=null; overlap=[]; overlapGroup=''; trail.length=0; view=null;
+    $('#selection-pill').hidden=true;$('#record-panel').hidden=picker.hidden=true;
+    delete $('#record-panel').dataset.loaded;delete $('#record-panel').dataset.record;
+    recordHash(null); highlight();dialog.close();opener?.focus({preventScroll:true});
+  }
+  function makeChoice(record,action) {
+    const b=element('button',record.label.replace(/\s+/g,' ').trim());
+    b.dataset.record=record.id;b.append(element('small',subtitle(record)),element('small',
+      sources.get(record.source)+' · '+(record.bbox?'Map location':'Archive record')));
+    b.onclick=action;return b;
+  }
+  function showPicker() {
+    if (view!=='picker') return;
+    const groups=Map.groupBy(overlap,h=>h.record.kind), chips=$('#overlap-filters');
+    $('#overlap-count').textContent=number(overlap.length)+' records here';
+    chips.replaceChildren();
+    if (overlap.length>8 && groups.size>1) {
+      for (const [name,items] of [['',overlap],...groups]) {
+        const b=element('button',(name || 'All')+' ('+number(items.length)+')');
+        b.setAttribute('aria-pressed',String(overlapGroup===name));
+        b.onclick=()=>{overlapGroup=name;showPicker();};chips.append(b);
+      }
+    }
+    choices.replaceChildren(...(groups.get(overlapGroup) || overlap).map(({record})=>makeChoice(record,()=>select(record.id,null,'picker'))));
+  }
+  if (map) {
   for (const file of files) map.addSource(file.id,{type:'geojson',data:contents.get(file.id),
     promoteId:'occurrence_id',attribution:sourceGroup.get(file.id).attribution});
   // Draw point symbols above linework; picking has a separate explicit priority.
@@ -133,6 +167,7 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
     filter:['in',['geometry-type'],['literal',['LineString','MultiLineString']]]};
   map.addLayer({...selectedLine,id:'selected-line-casing',paint:{'line-width':6,'line-color':'#111111'}});
   map.addLayer({...selectedLine,id:'selected-line',paint:{'line-width':3,'line-color':'#f0e442'}});
+  }
   const controls=new Map(), applied=new Map();
   function refresh() {
     for (const group of groups) {
@@ -160,9 +195,9 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
       if (!previous || previous.choice!==choice || previous.categoryValue!==categoryValue) {
         const conditions=[style.filter, choice?.values && ['in',['get',group.tier.field],['literal',choice.values]],
           categoryValue && ['==',['get','category'],categoryValue]].filter(Boolean);
-        map.setFilter(style.id, conditions.length>1?['all',...conditions]:conditions[0] || null);
+        map?.setFilter(style.id, conditions.length>1?['all',...conditions]:conditions[0] || null);
       }
-      if (previous?.visibility!==visibility) map.setLayoutProperty(style.id,'visibility',visibility);
+      if (previous?.visibility!==visibility) map?.setLayoutProperty(style.id,'visibility',visibility);
       applied.set(style.id,{choice,categoryValue,visibility});
     }
     clearHover(); highlight(); showPicker();
@@ -182,6 +217,8 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
       return {key,values,source};
     });
     $('#layer-legend').append(legend);
+    const options=element('details');options.append(element('summary','Options'));
+    if (group.tier || group.id==='economy' || group.sources.some(f=>f.switchLabel)) row.append(options);
     const ui={input,count,legend,keys}; controls.set(group.id,ui);
     input.onchange=()=>{state[group.id]=input.checked;save();};
     if (group.id==='economy') {
@@ -189,7 +226,7 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
       select.setAttribute('aria-label','Economic evidence category');
       select.add(new Option('All economic evidence',''));
       for (const name of Object.keys(economyColors)) select.add(new Option(name,name));
-      select.value=state.categories.economy; row.append(select); ui.select=select;
+      select.value=state.categories.economy; options.append(select); ui.select=select;
       select.onchange=()=>{state.categories.economy=select.value; save();};
     }
     if(group.tier) {
@@ -200,14 +237,14 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
         const n=option.values?features.filter(f=>option.values.includes(f.properties[group.tier.field])).length:features.length;
         select.add(new Option(option.label+(option.id==='auto'?'':' ('+number(n)+')'),option.id));
       }
-      select.value=state.tiers[group.id]; ui.select=select; row.append(select);
+      select.value=state.tiers[group.id]; ui.select=select; options.append(select);
       select.onchange=()=>{state.tiers[group.id]=select.value;save();};
     }
     for(const file of group.sources.filter(file=>file.switchLabel)) {
       const sub=element('input'), name=element('label'); name.className='layer-sub';
       sub.type='checkbox'; sub.checked=state[file.id]===true; sub.dataset.sublayer=file.id;
       name.append(sub,document.createTextNode(' '+file.switchLabel+' ('+number(contents.get(file.id).features.length)+')'));
-      ui.sub=sub; row.append(name);
+      ui.sub=sub; options.append(name);
       sub.onchange=()=>{state[file.id]=sub.checked;save();};
     }
   }
@@ -216,10 +253,11 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
     const record=byID.get(id);
     if (!record) return;
     const turn=++generation, panel=$('#record-panel');
-    panel.hidden=false; panel.dataset.record=id; delete panel.dataset.loaded;
-    const locate=origin==='search' || origin==='relation';
+    enter('detail',origin!=='back');focusReference=focusRow;
+    panel.dataset.record=id;delete panel.dataset.loaded;
+    const locate=origin!=='picker';
     if (locate) overlap=[];
-    showPicker(); revealPanel();
+    recordHash(id);
     const body=$('#record-content'); body.replaceChildren(element('p','Loading record…'));
     selected=null; highlight();
     try {
@@ -236,9 +274,12 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
       const detail=shard[id];
       const banner=element('p',"This record's layer or detail filter is currently hidden; the selected geometry is highlighted for inspection.");
       banner.id='selection-notice'; banner.hidden=true;
-      body.replaceChildren(banner,renderDetail(record,detail,neighbors.get(id)||[],(other,row)=>select(other,row,'relation'),focusRow,sourcesById,browse,archives,labelOf,associations));
+      body.replaceChildren(renderDetail(record,detail,neighbors.get(id)||[],(other,row)=>select(other,row,'relation'),focusRow,sourcesById,browse,archives,labelOf,associations),banner);
       selected={record,detail}; highlight();
-      if (locate) {
+      $('#copy-link').hidden=false;$('#copy-link').textContent='Copy link';
+      $('#view-map').hidden=!map || !detail.geometry;
+
+      if (locate && map) {
         const boxes=record.layers.filter(l=>allowed(l,attributes.get(id+'#'+l))).map(l=>record.layer_bboxes?.[l]).filter(Boolean);
         let bounds=record.bbox;
         if (boxes.length) bounds=[0,1,2,3].map((i)=>(i<2?Math.min:Math.max)(...boxes.map(box=>box[i])));
@@ -255,53 +296,97 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
       }
     }
   }
-  $('#close-record').onclick=()=>{++generation; selected=null;overlap=[];showPicker();highlight();$('#record-panel').hidden=true;$('#search').focus();};
-  const filter=$('#search-source');
+  $('#close-record').onclick=$('#clear-selection').onclick=clear;
+  dialog.addEventListener('cancel',e=>{e.preventDefault();clear();});
+  dialog.addEventListener('click',e=>{
+    if (e.target!==dialog) return;
+    const r=dialog.getBoundingClientRect();
+    if (e.clientX<r.left || e.clientX>r.right || e.clientY<r.top || e.clientY>r.bottom) clear();
+  });
+  $('#view-map').onclick=()=>{
+    minimizedScroll=bodyScroll.scrollTop;dialog.close();
+    const pill=$('#selection-pill');pill.querySelector('span').textContent='Selected: '+selected.record.label;
+    pill.hidden=false;$('#restore-record').focus({preventScroll:true});
+    const b=selected.record.bbox;
+    if (b) map.fitBounds([[b[0],b[1]],[b[2],b[3]]],{maxZoom:6,padding:40,duration:0});
+  };
+  $('#restore-record').onclick=()=>{dialog.showModal();$('#selection-pill').hidden=true;bodyScroll.scrollTop=minimizedScroll;};
+  $('#copy-link').onclick=async()=>{
+    const id=selected?.record.id;if (!id) return;
+    recordHash(id);
+    try {await navigator.clipboard.writeText(location.href);$('#copy-link').textContent='Link copied';}
+    catch {$('#copy-link').textContent='Copy the address bar link';}
+    setTimeout(()=>{$('#copy-link').textContent='Copy link';},1800);
+  };
+  const filter=$('#search-source'), categoryFilter=$('#search-category');
   for (const [id,title] of sources) filter.add(new Option(title,id));
-  const categoryFilter=$('#search-category');
   const kindOf=r=>r.category || r.kind;
-  const categories=new Set(records.map(kindOf).filter(Boolean));
-  categoryFilter.hidden=!categories.size;
-  for (const name of [...categories].sort()) categoryFilter.add(new Option(name,name));
+  function categories() {
+    const names=new Set(records.filter(r=>!filter.value || r.source===filter.value).map(kindOf));
+    categoryFilter.replaceChildren(new Option('All categories',''),...[...names].sort().map(k=>new Option(k,k)));
+    if (!names.has(category) || names.size===1) category='';
+    categoryFilter.value=category;$('#category-label').hidden=names.size<=1;
+  }
   let hits=[], shown=0;
   function more() {
-    const focusMore=document.activeElement===$('#more-results');
     const first=shown;
-    for (const {record} of hits.slice(shown,shown+25)) {
-      const button=element('button',record.label.replace(/\s+/g,' ').trim());
-      const certainty=attributes.get(record.id+'#roads')?.certainty;
-      const suffix=record.source==='itinere' && certainty?' · '+certainty+' · #'+record.id.split(':').at(-1):'';
-      button.append(element('small',sources.get(record.source)+suffix));
-      button.dataset.record=record.id; button.onclick=()=>select(record.id);
-      $('#search-results').append(button);
-    }
-    shown+=25; $('#more-results').hidden=shown>=hits.length;
-    if (focusMore && $('#more-results').hidden) $('#search-results').children[first]?.focus();
+    for (const {record} of hits.slice(shown,shown+25)) $('#search-results').append(makeChoice(record,()=>select(record.id)));
+    shown=Math.min(shown+25,hits.length);$('#more-results').hidden=shown>=hits.length;
+    const archive=archives.some(a=>a.id===filter.value) && !$('#search').value.trim() && !category;
+    $('#search-status').textContent=!filter.value && !category && !$('#search').value.trim()
+      ? 'Enter a place, person, route, commodity or source ID, or choose a dataset to browse.'
+      : archive ? 'Showing '+(shown?'1–':'')+number(shown)+' of '+number(hits.length)+' records in source order'
+      : 'Showing '+number(shown)+' of '+number(hits.length)+' results';
+    if (document.activeElement===$('#more-results') && $('#more-results').hidden) $('#search-results').children[first]?.focus();
   }
-  function browse(source) {
-    filter.value=source; $('#search').value=''; categoryFilter.value=category='';
-    search(); $('#search').focus();
+  function search() {
+    const candidates=category && !filter.value && !$('#search').value.trim()
+      ? records.map(record=>({record})) : index.search($('#search').value,filter.value);
+    hits=[...candidates].filter(hit=>!category || kindOf(hit.record)===category);shown=0;
+    $('#search-results').replaceChildren();more();
   }
+  function browse(source='',query='') {
+    enter('search',view==='detail' && dialog.open);
+    ++generation; selected=null;highlight();recordHash(null);
+    filter.value=source;category='';categories();$('#search').value=query;search();$('#search').focus({preventScroll:true});
+  }
+  let timer;
+  const launch=$('#query-launch');
+  function launchSearch() {clearTimeout(timer);browse('',launch.value);}
+  $('#search-launch').onsubmit=e=>{e.preventDefault();launchSearch();};
+  launch.oninput=()=>{clearTimeout(timer);timer=setTimeout(launchSearch,170);};
+  $('#search').oninput=()=>{clearTimeout(timer);timer=setTimeout(search,120);};
+  filter.onchange=()=>{category='';categories();search();};$('#more-results').onclick=more;
+  categoryFilter.onchange=()=>{category=categoryFilter.value;search();};
   for (const archive of archives) {
-    const open=element('button',archive.label+' ('+number(archive.record_count)+')');
-    open.dataset.archive=archive.id; open.onclick=()=>browse(archive.id); $('#archives').append(open);
+    const open=element('button',archive.label.replace(/^Oxford /,'')+' ('+number(archive.record_count)+')');
+    open.dataset.archive=archive.id;open.onclick=()=>browse(archive.id);$('#archives').append(open);
     if (archive.anchor_id) {
-      const anchor=element('button','Open Karanis map anchor'); anchor.className='archive-anchor'; anchor.onclick=()=>select(archive.anchor_id);
+      const anchor=element('button','Karanis map anchor');anchor.className='archive-anchor';anchor.onclick=()=>select(archive.anchor_id);
       $('#archives').append(anchor);
     }
   }
-  function search() {
-    const notices=archives.find(a=>a.id===filter.value)?.collection_notices || [];
-    $('#collection-notices').replaceChildren(...notices.map(n=>element('p',n.message)));
-    const candidates=category && !filter.value && !$('#search').value.trim()
-      ? records.map(record=>({record})) : index.search($('#search').value,filter.value);
-    hits=[...candidates].filter(hit=>!category || kindOf(hit.record)===category); shown=0;
-    $('#search-results').replaceChildren(); $('#search-status').textContent=hits.length===1 ? '1 result' : hits.length+' results'; more();
+  $('#back-record').onclick=async()=>{
+    const prev=trail.pop(); if (!prev) return;
+    ++generation;selected=null;highlight();overlap=prev.overlap;overlapGroup=prev.overlapGroup;
+    if (prev.type==='detail') await select(prev.id,prev.row,'back');
+    else {
+      recordHash(null);enter(prev.type,false);
+      if (prev.type==='picker') showPicker();
+      else {
+        filter.value=prev.source;category=prev.category;categories();$('#search').value=prev.q;search();
+        while (shown<Math.min(prev.shown,hits.length)) more();
+      }
+    }
+    bodyScroll.scrollTop=prev.scroll;
+  };
+  function fromHash() {
+    const id=new URLSearchParams(location.hash.slice(1)).get('record');
+    if (id && byID.has(id)) {trail.length=0;select(id,null,'back');return true;}
+    if (dialog.open) clear();
+    return false;
   }
-  let timer;
-  $('#search').oninput=()=>{clearTimeout(timer);timer=setTimeout(search,120);};
-  filter.onchange=search; $('#more-results').onclick=more;
-  categoryFilter.onchange=()=>{category=categoryFilter.value; search();};
+  window.addEventListener('hashchange',fromHash);
   const priority=new Map(files.map(f=>[f.id,f.pickPriority]));
   const compare=(a,b)=>a.priority-b.priority || a.rank-b.rank || a.distance-b.distance || a.record.id.localeCompare(b.record.id,'en');
   function hitsAt(point) {
@@ -321,10 +406,10 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
     }
     return [...candidates.values()].sort(compare);
   }
-  const canvas=map.getCanvas(), tooltip=$('#map-hover');
+  const canvas=map?.getCanvas(), tooltip=$('#map-hover');
   let pointer, frame=0;
   function clearHover() {
-    tooltip.hidden=true; canvas.style.cursor='';
+    tooltip.hidden=true; if (canvas) canvas.style.cursor='';
   }
   function hover() {
     frame=0;
@@ -340,6 +425,8 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
   function scheduleHover() {
     if (pointer && !frame) frame=requestAnimationFrame(hover);
   }
+  if (map) {
+  cityLabels(map,contents.get('settlements'),$('#city-names'));
   map.on('mousemove',event=>{pointer=event.point; scheduleHover();});
   canvas.addEventListener('mouseleave',()=>{pointer=null; clearHover();});
   map.on('movestart',clearHover);
@@ -352,12 +439,15 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
     overlap=hitsAt(event.point);
     if (overlap.length>1) {
       ++generation; selected=null; highlight();
-      const panel=$('#record-panel'); panel.hidden=false; delete panel.dataset.record; delete panel.dataset.loaded;
-      $('#record-content').replaceChildren(element('p','Choose a record to inspect.'));
-      showPicker(true);
-    } else if (overlap.length) select(overlap[0].record.id,null,'map');
-    else showPicker();
+      trail.length=0;overlapGroup='';enter('picker',false);recordHash(null);showPicker();
+    } else if (overlap.length) {trail.length=0;view=null;select(overlap[0].record.id,null,'map');}
+    else clear();
   });
+  }
+  const narrow=matchMedia('(max-width:740px)');
+  function legend() {$('.legend-drawer').open=!narrow.matches;}
+  narrow.addEventListener('change',legend);legend();
   refresh();
   $('#foundation-controls').hidden=false;
+  if (!fromHash() && !map) browse();
 }

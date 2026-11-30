@@ -39,8 +39,15 @@ def mines(package, source):
         geometry = point(row['longitude'], row['latitude']); mapped += bool(geometry)
         metals = {k.removeprefix('metalMined'): v for k, v in row.items() if k.startswith('metalMined') and v not in ['', '0', 'FALSE']}
         add(package, 'mines:' + row['mineID'], row['site'] or 'Unnamed mine ' + row['mineID'], source['id'], 'Mining evidence', row, geometry,
-            aliases=[row['ancientName']], search_terms=' '.join([*metals, row['province'], row['country'], row['miningDistrict']]),
-            summary={'Metals (source flags)': '; '.join(f'{k}: {v}' for k, v in metals.items()) or 'Not specified',
+            aliases=[row['ancientName'], row['sanchezPalenciaAndOrejasID']], search_terms=' '.join([*metals, row['province'], row['country'], row['miningDistrict']]),
+            summary={'Ancient name': row['ancientName'], 'Description': row['description'],
+                     'Province': row['province'], 'Country': row['country'], 'Region': row['region'],
+                     'Mining district': row['miningDistrict'], 'Location notes': row['locationNotes'],
+                     'Location source': row['locationDataSource'], 'Geology': row['geology'],
+                     'Deposit type': row['depositType'], 'Exploitation type': row['exploitationType'],
+                     'Mining techniques': ', '.join(re.sub(r'(?<!^)([A-Z])', r' \1', k[9:]).lower()
+                         for k, v in row.items() if k.startswith('technique') and str(v).upper() in ('1', 'TRUE')),
+                     'Metals (source flags)': '; '.join(f'{k}: {v}' for k, v in metals.items()) or 'Not specified',
                      'Date fields': '; '.join(f'{k}: {row[k] or "unknown"}' for k in ['notBeforeOpeningDate', 'notAfterOpeningDate', 'notBeforeClosingDate', 'notAfterClosingDate', 'inUseDate']),
                      'Coordinate accuracy (source)': row['coordinateAccuracy'] or 'unknown', 'Reference': row['references']},
             notes=['A source mining location, not an inferred settlement identity. Metal flags and date uncertainties remain as supplied.'] +
@@ -89,7 +96,11 @@ def shipwrecks(package, source):
         _, detail = add(package, wreck_id(row), row['Wreck Name'] or row['Site Name'] or 'Unnamed wreck', source['id'], 'Shipwreck evidence', original, geometry,
             related=related, aliases=[row['Site Name']], search_terms=' '.join([row['Country'], row['Other cargo'], *(r['Amphora type'] for r in cargo)]),
             summary={'Earliest date': row['Earliest Date'] or 'unknown', 'Latest date': row['Latest Date'] or 'unknown',
-                     'Dating comment': row['Dating comment'], 'Cargo / other finds': row['Other cargo'], 'Reference': row['Reference']},
+                     **{k: row[k] for k in ('Period','Dating comment','Sea area','Country','Region','Depth','Min depth','Max depth')},
+                     'Cargo': '; '.join(k if row[k] in ('1','TRUE') else f'{k}: {row[k]}' for k in
+                         ('Amphorae','Marble','Stone cargo notes','Columns etc','Blocks','Sarcophagi','Other cargo')
+                         if row[k] not in ('','0','FALSE')),
+                     **{k: row[k] for k in ('Hull remains','Ship equipment','Shipboard paraphernalia','Estimated tonnage','Comments','Reference')}},
             notes=['Locations are deliberately approximate in the source and are unsuitable for locating wrecks precisely.',
                    'Amphorae join by Wreck ID. Objects join by native site locid; these are site associations, not an inferred trade route.'] +
                   (['This source row lacks a native Wreck ID; its internal ID is scoped to the frozen workbook row.'] if not row['Wreck ID'] else []))
@@ -190,7 +201,9 @@ def karanis(package, source, sources):
             source['id'], 'Tax transaction', row, mapped=False,
             search_terms=' '.join([row['transobj'], row['transcurrency'], row['transvalue'], row['Sex']]),
             summary={'Payer': row['payer'], 'Tax / payment (source)': row['transobj'], 'Amount as recorded': row['transvalue'],
-                     'Unit': row['transcurrency'], 'Date bounds (CE)': f'{row["transpost"]} to {row["transante"]}', 'Recipient': row['recipient']},
+                     'Unit': row['transcurrency'], 'Date bounds (CE)': f'{row["transpost"]} to {row["transante"]}', 'Recipient': row['recipient'],
+                     **{k: row[k] for k in ('Brackets (Nicknames, Sub-Lessors, Tax-Payer)', 'Obligation Year',
+                         'transmonth', 'transday', 'transobject', 'Column AA', 'Column AC')}},
             notes=['Native transaction row; P.Mich. and Line are document locators, not unique transaction IDs. The date bounds use transpost/transante; regnal transyear remains raw. No individual map point is inferred.'] +
                   (['The source transyear cell contains 42339, consistent with spreadsheet date coercion; it is retained, not interpreted as a historical year.'] if row['transyear'] == '42339' else []))
         detail['geometry_note'] = 'This transaction is browsed in the Karanis archive; the archive anchor is not its observed location.'
@@ -222,7 +235,7 @@ def legacy(package, source):
         else:
             label = f'{row["docname"]}, line {row["drline"]} · {row["drhead"]}'; kind = 'Water-technology reference'
             summary = {'Classification': row['drhead'], 'Description': row['drdescr'], 'Document': row['docname'],
-                       'Line': row['drline'], 'Date bounds (source)': f'{row["post_0"]} to {row["ante_0"]}', 'Source records represented': row['recs']}
+                       'Line': row['drline'], 'Greek word (drword)': row['drword'], 'Date bounds (source)': f'{row["post_0"]} to {row["ante_0"]}', 'Source records represented': row['recs']}
             note = 'The source CSV already replaces Greek word characters with question marks. The lost text cannot be recovered by decoding. English classification, document locators and raw fields remain available. Native document place/area IDs do not locate a particular machine.'
         record_id = f'{prefix}:row:{row["source_row"]}'
         _, detail = add(package, record_id, label, id_, kind, row, geometry, summary=summary, notes=[note], search_terms=' '.join(str(v) for v in summary.values()))

@@ -1,6 +1,6 @@
 ## Dataset Guide
 
-The v0.2 catalog contains 75,223 records from 16 active sources, including 23,385 economic evidence records and 324 historical events. Of 1,208 people, 414 have activity or event locations and 944 have biographical locations. The groups overlap by 150 people, leaving 794 with biographical locations only. The historical links reach 383 town nodes. The complete offline package occupies 57,448,450 bytes (54.8 MiB / 57.45 MB).
+The v0.2.1 catalog contains 75,223 records from 16 active sources, including 23,385 economic evidence records and 324 historical events. Of 1,208 people, 414 have activity or event locations and 944 have biographical locations. The groups overlap by 150 people, leaving 794 with biographical locations only. The historical links reach 383 town nodes. The complete offline package occupies 56,927,997 bytes (54.3 MiB / 56.93 MB).
 
 ### 1. Physical Geography Base Maps — *Natural Earth* (`10m` Physical Vectors & Shaded Relief)
 
@@ -102,7 +102,11 @@ One additional source-identified place, `pleiades:114765`, is available from lin
 
 ### 6. Mining and Metals — *OxREP Mines Database* (`v3.0`, 2025)
 
+#### What Is Included in the Atlas
+
 Andrew Wilson’s inventory brings together 1,399 records of mineral extraction. Compare the distribution of workings by metal or follow a site through its mineID, Domergue number or Romanian RAN identifier. The atlas locates 1,388 records and retains the other 11 in search.
+
+#### Reading the Evidence
 
 Read the earliest and latest proposed opening and closing dates separately. A range bounds the evidence for a working. It cannot establish continuous exploitation or the volume of ore produced.
 
@@ -110,7 +114,11 @@ Read the earliest and latest proposed opening and closing dates separately. A ra
 
 ### 7. Shipwrecks and Cargo — *OxREP Shipwrecks Database* (`v2.1`, 2017)
 
+#### What Is Included in the Atlas
+
 The 1,818 wreck records document vessels and cargo at sea. The atlas preserves the native wreck, Parker and Strauss identifiers. Wreck IDs link 887 amphora entries to wrecks, while location IDs link 2,544 site objects. Three objects without a secure match remain in a separate source note. Two shifted spreadsheet rows retain their original values alongside the normalized fields.
+
+#### Reading the Evidence
 
 Only 1,584 wrecks have a mapped location, and plotted positions may be approximate. Recovery, excavation and publication affect which wrecks enter the inventory. Concentrations of finds alone cannot establish the volume of traffic on a route.
 
@@ -118,7 +126,11 @@ Only 1,584 wrecks have a mapped location, and plotted positions may be approxima
 
 ### 8. Amphorae and Commodities — *Roman Amphorae Assemblages Database* (`v1.0.0`, 2021)
 
+#### What Is Included in the Atlas
+
 The RAAD workbook organizes transport containers by type and findspot. Its 1,469 populated type-by-site observations belong to 79 assemblages. The map locates the assemblage, and the detail view connects its observations to the source typology and concordance. Seventy assemblages carry an explicit Pleiades link.
+
+#### Reading the Evidence
 
 An assemblage total and its component observations describe the same finds. Adding them counts the material twice. A vessel type provides evidence for the movement of containers, with the identification of their contents dependent on the source.
 
@@ -126,15 +138,23 @@ An assemblage total and its component observations describe the same finds. Addi
 
 ### 9. Taxation at Karanis — *OxREP Karanis Tax Rolls* (`v2.0`, 2024)
 
+#### What Is Included in the Atlas
+
 The archive preserves 17,053 transactions in source order. The P.Mich. identifier and line locate a payment in its document. A single map anchor locates the collection at Karanis. The rolls supply no coordinates for individual payments.
 
-The two corrected drachma fields preserve distinct readings of the amount. Three regnal-year cells retain the anomalous spreadsheet value 42339 and carry a warning in the detail view.
+#### Reading the Evidence
+
+The two corrected drachma fields preserve distinct readings of the amount. Three regnal-year cells retain the anomalous spreadsheet value 42339 and carry an inline note beside the date.
 
 ---
 
 ### 10. Olive Oil and Wine Production — *OxREP Olive Oil and Wine Presses* (`v1.0`, 2015)
 
-The database describes agricultural processing installations. Its 232 grouped records represent 760 presses. The 225 mapped groups locate reported evidence, and the remaining seven can be inspected in search. A group may contain several presses.
+#### What Is Included in the Atlas
+
+The database describes agricultural processing installations. Its 232 grouped records represent 760 presses. The 225 mapped groups locate reported evidence, and the remaining seven can be inspected in search. A group may contain several presses. The upstream CSV supplies no column distinguishing oil from wine.
+
+#### Reading the Evidence
 
 Counts measure the installations reported at each site. Estimating production would also require evidence for capacity, use and chronology. Open date bounds retain the uncertainty of the source.
 
@@ -142,7 +162,11 @@ Counts measure the installations reported at each site. Estimating production wo
 
 ### 11. Stone Extraction — *OxREP Gazetteer of Stone Quarries in the Roman World* (`v1.0`, 2013)
 
+#### What Is Included in the Atlas
+
 The archive contains 792 quarry records. Site names, materials and provinces allow comparison of stone extraction across regions. Browsing follows the source order so that a reader can trace an entry back to the gazetteer.
+
+#### Reading the Evidence
 
 The retained table supplies neither coordinates nor external place identifiers. The atlas preserves every record in the archive and makes no spatial join from a place name alone.
 
@@ -150,7 +174,11 @@ The retained table supplies neither coordinates nor external place identifiers. 
 
 ### 12. Water-Lifting Technologies — *OxREP Water-Lifting Technology Database* (`v1.0`, 2008)
 
-The archive brings together 622 documentary references to water-lifting technology. Document and line locators lead back to individual attestations. Twenty-five supporting place and area records retain the source’s own links. Several references may concern the same installation.
+#### What Is Included in the Atlas
+
+The archive brings together 622 documentary references to water-lifting technology. Document and line locators lead back to individual attestations. Twenty-five supporting place and area records retain the source’s own links. The 622 groups represent 656 source records. Seventeen numeric document-site identifiers have no supplied name.
+
+#### Reading the Evidence
 
 The retained Greek term column contains question marks. The atlas flags the affected readings and leaves reconstruction to a reader consulting the cited text. Document places carry no equipment coordinates.
 
@@ -158,7 +186,11 @@ The retained Greek term column contains question marks. The atlas flags the affe
 
 ### 13. Political and Military History — *Wikidata* (12 October 2026 snapshot)
 
+#### What Is Included in the Atlas
+
 The historical selection covers 509 BCE–565 CE, from the Roman Republic through the reign of Justinian I. It links 324 events and 1,208 people to 383 towns using the entity revisions in the 12 October 2026 Wikidata snapshot. Each town link identifies its role and the supporting statements. Qualifiers, references and supporting dating events can be inspected in the detail view.
+
+#### Reading the Evidence
 
 Activity or event associations locate 414 people, while birth, death or burial associations locate 944. The overlap is 150 people. A command relationship can associate a person with a town without establishing physical presence there. An event used to date a career may lie outside the mapped selection.
 

@@ -4,7 +4,7 @@ import json
 
 import foundation
 from atlas import economy, history
-from atlas.fields import clean_fields, coordinate_status, corrected_drachma, source_dates, warnings
+from atlas.fields import reading_value, clean_fields, coordinate_status, corrected_drachma, source_dates, warnings
 
 KINDS = {
     'Settlement': 'hanson_settlement', 'Mining evidence': 'economy_mine',
@@ -134,7 +134,78 @@ def group_relations(relations, index):
             group = 'person_biography_town' if role in history.BIOGRAPHY else 'person_activity_town'
         edge.pop('association_group', None)
         edge['group'] = group
-    return sorted(relations, key=lambda e: (GROUPS.index(e['group']), e['from'], e['role'], e['to'], e['basis']))
+    distinct = {tuple(sorted(edge.items())): edge for edge in relations}
+    return sorted(distinct.values(), key=lambda e: (GROUPS.index(e['group']), e['from'], e['role'], e['to'], e['basis']))
+
+
+def rounded_coordinates(values, digits=6):
+    return [rounded_coordinates(v, digits) for v in values] if isinstance(values, (list, tuple)) else round(values, digits)
+
+
+def quantize_geometry(geometry):
+    original = geometry['coordinates']
+    for digits in range(6, 15):
+        coords = rounded_coordinates(original, digits)
+        lines = [coords] if geometry['type']=='LineString' else coords if geometry['type']=='MultiLineString' else []
+        if all(len(set(map(tuple, line))) >= 2 for line in lines):
+            geometry['coordinates'] = coords
+            return digits
+    raise ValueError('Line geometry collapses at display precision')
+
+
+def shard_size(source):
+    return 40 if source == history.SOURCE else 200
+
+
+def reading_record(r, d):
+    kind = r['render_kind']
+    n = d.get('normalized_fields', d['native'])
+    n = n if isinstance(n, dict) else {}
+    summary = d.get('summary', {})
+    terms = [r.get('search_terms', '')]
+    if kind == 'itinere_road':
+        summary = {label: n.get(k) for k, label in [('Itinerary','Itinerary'),('Type','Type'),
+            ('Cons_per_e','Construction period'),('Descriptio','Description'),('Bibliograp','Bibliography'),('Citation','Citation')]}
+    elif kind == 'hanson_settlement':
+        terms.extend(row[key] for table, key in [('Civic Status','Civic Status'),('Monuments','Structure')]
+                     for row in d.get('tables', {}).get(table, []))
+        terms.extend([n['Province'], n['Country']])
+    elif kind == 'orbis_place':
+        terms.append(n.get('province', ''))
+    elif kind.startswith('history_'):
+        terms.extend(link['role'].replace('-', ' ') for link in d['history_links'])
+    if summary:
+        summary = {k: v for k, v in clean_fields(summary).items() if v is not None and v != ''}
+        d['summary'] = list(summary.items())
+        terms.extend(str(v) for v in summary.values())
+    r['search_terms'] = reading_value(' '.join(dict.fromkeys(t for t in terms if t)))
+    key = r['id']
+    short = key.split(':')[-1]
+    context = []
+    if kind.startswith('history_'):
+        dates = d['dates']
+        birth = next((item['display'] for item in dates if item['key']=='P569'), None)
+        death = next((item['display'] for item in dates if item['key']=='P570'), None)
+        date_text = ' – '.join(v for v in (birth, death) if v) or (dates[0]['display'] if dates else '')
+        context = [date_text, summary.get('Description'), short]
+    elif kind == 'pleiades_place':
+        context = [d['reading'].get('description'),key]
+    elif kind == 'economy_raad_observation':
+        context = ['type #' + n['RAAD type number'],summary.get('Origin (original region)'), 'assemblage #' + n['assemblage_column']]
+    elif kind == 'itinere_road':
+        context = [n.get('Itinerary') or n.get('Name'), n.get('Segment_s'), '#' + short]
+    elif kind == 'orbis_route':
+        context = [f"{n['sid']} → {n['tid']}", n['t'], '#' + short]
+    else:
+        features = [n.get('province') or n.get('Province'), n.get('Sea area'), n.get('country') or n.get('Country'),
+                    (str(n['presses']) + ' presses') if n.get('presses') else None, summary.get('Metals (source flags)'),
+                    n.get('Period'), n.get('fs_material'), n.get('drhead'), n.get('transobj')]
+        context = [v for v in features if v] or [r.get('category') or r['kind']]
+        context.append(key)
+    def excerpt(value):
+        text = str(reading_value(value))
+        return text if len(text) <= 82 else text[:81].rsplit(' ', 1)[0] + '…'
+    r['meta'] = ' · '.join(excerpt(v) for v in context if v)
 
 
 class Atlas(foundation.Package):
@@ -167,6 +238,10 @@ class Atlas(foundation.Package):
                 aliases.update(str(n[k]) for k in ('Primary Key','InLine_FID','mineID','domergueID','romanianRANID',
                     'Wreck ID','Parker Number','Strauss ID','P.Mich.','gid','id','Assemblage number',
                     'RAAD type number','Southampton type number') if n.get(k) not in (None, ''))
+            if kind == 'orbis_route':
+                aliases.update(str(n[k]) for k in ('sid','tid'))
+            if kind == 'orbis_place' and n.get('modern'):
+                aliases.add(n['modern'])
             if aliases:
                 r['aliases'] = sorted(aliases - {r['label']})
             if kind in DATE_FIELDS:
@@ -185,6 +260,10 @@ class Atlas(foundation.Package):
                 d['summary'].update(corrected_drachma(n))
                 if n['transyear'] == '42339':
                     codes.append('karanis_regnal_42339')
+            reading_record(r, d)
+            if 'geometry' in d and not r.get('layer') and 'occurrences' not in d:
+                quantize_geometry(d['geometry'])
+                r['bbox'] = bounds(d['geometry'])
             if codes:
                 d['warnings'] = warnings(codes)
             layer = r.pop('layer', None)
@@ -198,6 +277,9 @@ class Atlas(foundation.Package):
                 boxes = {}
                 for layer, occurrence in occurrences.items():
                     geom = occurrence['geometry']
+                    digits = quantize_geometry(geom)
+                    if digits > 6:
+                        d['display_precision'] = digits
                     boxes[layer] = bounds(geom)
                     props = dict(feature_index.get((layer, key), {}).get('properties', {}))
                     props.pop('id', None)
