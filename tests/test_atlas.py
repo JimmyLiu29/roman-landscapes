@@ -159,8 +159,9 @@ class AtlasTests(unittest.TestCase):
 
     @unittest.skipUnless((ROOT / 'data/raw').is_dir(), 'Full build requires locked source snapshots')
     def test_offline_site_build(self):
-        for command in ('build', 'verify'):
-            subprocess.run([ROOT / 'bin' / command], check=True, stdout=subprocess.PIPE)
+        from rebuild import build_command
+        for command in (build_command(), [ROOT/'bin/verify']):
+            subprocess.run(command, check=True, stdout=subprocess.PIPE)
         release = json.loads((ROOT / 'dist/release.json').read_bytes())
         self.assertEqual(release['app_schema'], 2)
         self.assertRegex(release['id'], r'^atlas-[a-f0-9]{16}$')

@@ -212,32 +212,40 @@ aside button {padding:5px 7px}
 .brand {display:flex;align-items:center;justify-content:space-between;gap:5px}
 .brand h1 {font-size:24px;white-space:nowrap}
 #open-mission {margin:0;padding:4px 7px;border-radius:20px;white-space:nowrap;font-size:11px;background:#e8eee6}
-#workspace.archive-workspace {position:fixed;inset:60px 0 auto;z-index:2}
-#mission-dialog {width:min(680px,92vw);padding:clamp(16px,3vw,32px)}
+.map-panel:has(.archive-workspace) {
+  display:flex;flex-direction:column;align-items:stretch;gap:12px;
+  min-height:0;height:auto;padding:12px 16px;overflow:auto;background:#edf1ec
+}
+.map-panel:has(.archive-workspace) :is(#map,.legend-drawer) {display:none}
+.map-panel:has(.archive-workspace) #map-error {position:static;flex:none}
+#workspace.archive-workspace {position:static;margin:0;width:100%;max-width:960px;min-height:0}
+@media (max-width:740px) {
+  .map-panel:has(.archive-workspace) {overflow:visible}
+}
+#mission-dialog {width:min(680px,94vw);max-height:min(92dvh,calc(100dvh - 24px));padding:clamp(14px,2.5vw,26px)}
 #mission-dialog[open] {display:flex;flex-direction:column}
 #mission-dialog :is(.mission-heading,h2,footer) {flex:none}
 #mission-copy {overflow:auto;overscroll-behavior:contain;min-height:0}
 @media (min-width:741px) {
   #open-mission span {display:none}
-  aside:has([open] #road-type) {padding-block:10px}
-  aside:has([open] #road-type) :is(header,section) {padding-block:4px}
-  aside:has([open] #road-type) #atlas-layers .layer-control {min-height:22px}
-  aside:has([open] #road-type) #archives button {padding-block:1px}
-  aside:has([open] #road-type) .layer-control select {min-height:26px;padding-block:2px}
+  aside:has([open] #road-type:not([hidden])) section {padding-block:4px}
+  aside:has([open] #road-type:not([hidden])) #atlas-layers .layer-control {min-height:22px}
+  aside:has([open] #road-type:not([hidden])) #archives button {padding-block:1px}
+  aside:has([open] #road-type:not([hidden])) .layer-control select {min-height:26px;padding-block:2px}
 }
 @media (max-width:350px) {#open-mission span {display:none}}
 .mission-heading {display:flex;align-items:center;justify-content:space-between;gap:10px}
 .mission-heading p {margin:0;color:#50645d;font:650 11px/1.4 system-ui;letter-spacing:.09em;text-transform:uppercase}
 .mission-heading button {margin:0}
-#mission-title {margin:8px 0 14px;font:500 clamp(26px,3vw,38px)/1.1 Georgia,serif;letter-spacing:-.035em}
+#mission-title {margin:5px 0 8px;font:500 clamp(26px,3vw,38px)/1.1 Georgia,serif;letter-spacing:-.035em}
 #mission-title span {display:inline-block;font-size:.7em}
-#mission-copy {font-size:15px;line-height:1.5}
-#mission-copy p {margin:12px 0}
-#mission-copy li {margin:5px 0}
-#mission-dialog footer {padding:12px 0 0;background:transparent;font-size:13px}
+#mission-copy {font-size:15px;line-height:1.44}
+#mission-copy p,#mission-copy ul {margin:6px 0}
+#mission-copy li {margin:3px 0}
+#mission-dialog footer {padding:8px 0 0;background:transparent;font-size:13px}
 #mission-dialog footer button {margin:0}
 @media (max-width:740px) {
-  #mission-dialog {width:94vw;padding:14px 16px}
-  #mission-copy {font-size:14px;line-height:1.38}
+  #mission-dialog {width:96vw;padding:12px 14px}
+  #mission-copy {font-size:14px;line-height:1.3}
   #mission-dialog footer {gap:6px}
 }

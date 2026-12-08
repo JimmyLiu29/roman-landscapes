@@ -111,12 +111,24 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
     return {type:view,id:$('#record-panel').dataset.record,row:focusReference,scroll:bodyScroll.scrollTop,
       count:overlap.length,overlap,overlapGroup,q:$('#search').value,source:filter.value,category,shown};
   }
+  const mission=$('#mission-dialog');
+  if (!map) {
+    dialog.classList.add('archive-workspace');
+    $('#map-error').after(dialog);
+    document.addEventListener('keydown',event=>{
+      if (event.key==='Escape' && dialog.open && !mission.open) {
+        event.preventDefault();
+        clear();
+      }
+    });
+  }
   function enter(type,remember=true) {
+    if (mission.open) mission.close();
     if (remember && view) trail.push(snapshot());
     if (!dialog.open) {
       if (!view) opener=document.activeElement;
       if (map) dialog.showModal();
-      else {dialog.classList.add('archive-workspace');dialog.show();}
+      else dialog.show();
     }
     view=type;
     $('#selection-pill').hidden=true;
@@ -188,8 +200,9 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
       if(ui.select) ui.select.disabled=!ui.input.checked;
       if(ui.hierarchy) ui.hierarchy.disabled=!ui.input.checked;
       if(ui.sub) ui.sub.disabled=!ui.input.checked;
-      for(const {key,values,source} of ui.keys) {
-        key.hidden=!visible(source) || Boolean(state.categories[group.id] && !values?.includes(state.categories[group.id])) || Boolean(values && choice?.values && !values.some(v=>choice.values.includes(v)));
+      for(const {key,swatch,values,source} of ui.keys) {
+        const hiddenFerry=swatch==='ferry' && hasRoadTypes && state.roadType==='Main Road';
+        key.hidden=hiddenFerry || !visible(source) || Boolean(state.categories[group.id] && !values?.includes(state.categories[group.id])) || Boolean(values && choice?.values && !values.some(v=>choice.values.includes(v)));
       }
     }
     for (const style of styles) {
@@ -222,7 +235,7 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
     const keys=group.legend.map(([swatch,title,values,source=group.id])=>{
       const key=element('span'),mark=element('i'); mark.className='key-'+swatch;
       key.append(mark,document.createTextNode(title)); legend.append(key);
-      return {key,values,source};
+      return {key,swatch,values,source};
     });
     $('#layer-legend').append(legend);
     const options=element('details');options.append(element('summary','Options'));

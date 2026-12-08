@@ -42,7 +42,7 @@ def build(out):
     point={'type':'Point','coordinates':[12,42]}
     line={'type':'LineString','coordinates':[[11,41],[12,42]]}
     categories=['Mining and metals','Shipwrecks and cargo','Amphorae and commodities','Fiscal records','Oil and wine production']
-    def add(source,kind,key,label,located=(),aliases=(),category=None,archive=False,**detail):
+    def add(source,kind,key,label,located=(),aliases=(),category=None,archive=False,road_type=None,certainty="Certain",ferry=False,**detail):
         name=f'details-{source}-000.json.gz'
         row=dict(id=key,label=label,kind=kind,render_kind=kind,source=source,source_order=len(shards[name])+1,
                  layers=list(located),detail=name,aliases=list(aliases))
@@ -53,7 +53,12 @@ def build(out):
             geom=line if layer in ('maritime','roads') else point
             geom={'type':'MultiPoint','coordinates':[[12,42],[14,44]]} if layer=='people-biography' else geom
             oid=key+'#'+layer
-            props=dict(record_id=key,occurrence_id=oid,rank='1',t='overseas',certainty='Certain',label=label)
+            props=dict(record_id=key,occurrence_id=oid,rank='1',t='overseas',certainty=certainty,label=label)
+            if road_type:
+                props['road_type']=d['native']['Type']=road_type
+                props['ferry']=ferry
+                if road_type=='Secondary Road':
+                    geom={'type':'LineString','coordinates':[[12,42],[12.25,42.15]]}
             if category: props['category']=category
             layers[layer].append(dict(type='Feature',id=oid,properties=props,geometry=geom))
             d.setdefault('occurrences',{})[layer]=dict(geometry=geom,position_basis='source-coordinate')
@@ -64,7 +69,12 @@ def build(out):
         rows.append(row);shards[name][key]=d
         return row,d
     add(sources[0],'hanson_settlement','demo:town','Roma',['settlements'],['Rhome','Town-A'],citations=[],tables={})
-    add(sources[1],'itinere_road','demo:road','Test road',['roads'],['3'],date_bounds={},date_margins={})
+    add(sources[1],'itinere_road','demo:road','Test road',['roads'],['3'],road_type='Main Road',date_bounds={},date_margins={})
+    add(sources[1],'itinere_road','demo:branch','Test branch',['roads'],road_type='Secondary Road',date_bounds={},date_margins={})
+    add(sources[1],'itinere_road','demo:alignment','Test alignment',['roads'],road_type='Main Road',
+        certainty='Hypothetical',date_bounds={},date_margins={})
+    add(sources[1],'itinere_road','demo:ferry','Test ferry',['roads'],road_type='Secondary Road',
+        certainty='Conjectured',ferry=True,date_bounds={},date_margins={})
     add(sources[0],'hanson_bibliography','hanson:bibliography','Sample city bibliography',
         entries=[dict(text='An invented citation',row=1)])
     _,unmatched=add(sources[0],'hanson_unmatched','hanson:unmatched','Unidentified example')

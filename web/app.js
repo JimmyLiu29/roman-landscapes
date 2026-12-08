@@ -11,11 +11,14 @@ const missionButton = $('#open-mission');
 const seenKey = 'roman_landscapes_mission_seen_v1';
 let missionSeen = false;
 try { missionSeen = localStorage.getItem(seenKey) === '1'; } catch { /* Storage may be unavailable. */ }
-missionButton.onclick = () => mission.showModal();
-mission.addEventListener('close', () => {
+function showMission() {
+  mission.showModal();
   missionSeen = true;
   try { localStorage.setItem(seenKey, '1'); } catch { /* Remember for this visit. */ }
-  missionButton.focus({preventScroll:true});
+}
+missionButton.onclick = showMission;
+mission.addEventListener('close', () => {
+  if (!$('#workspace').matches(':modal')) missionButton.focus({preventScroll:true});
 });
 mission.addEventListener('click', event => {
   if (event.target !== mission) return;
@@ -185,7 +188,7 @@ async function render() {
     $('#map').dataset.ready = String($('#map-error').hidden);
     mapErrorSinceIdle = false;
   };
-  if (!missionSeen && !mission.open && !$('#workspace').open && !mapErrorSinceIdle) mission.showModal();
+  if (!missionSeen && !mission.open && !$('#workspace').open && !mapErrorSinceIdle) showMission();
   map.on('idle',ready);
   if (map.loaded()) ready();
   $('#reset').disabled=false; coordinates();

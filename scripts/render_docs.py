@@ -167,8 +167,8 @@ def outputs(directory):
     files['web/index.html'], replaced = re.subn(r'<nav class="footer-links".*?</nav>', footer, PAGE.read_text(), flags=re.S)
     assert replaced == 1
     mission = about.split('id="about-chapter-1"', 1)[1].split('</h3>', 1)[1].split('<h3 ', 1)[0].strip()
-    files['web/index.html'], replaced = re.subn(r'<div id="mission-copy">.*?</div>',
-        '<div id="mission-copy">'+mission+'</div>', files['web/index.html'], flags=re.S)
+    files['web/index.html'], replaced = re.subn(r'<div id="mission-copy"[^>]*>.*?</div>',
+        '<div id="mission-copy" tabindex="0" role="region" aria-label="Mission and attribution">'+mission+'</div>', files['web/index.html'], flags=re.S)
     assert replaced == 1
     files['web/methods.html'] = '\n'.join(page)+'\n'
     return files
@@ -177,6 +177,8 @@ def outputs(directory):
 def check(directory):
     for name,text in outputs(directory).items():
         assert (ROOT/name).read_text() == text, name
+    runbook = (ROOT/'docs/runbook.md').read_text()
+    assert all('`'+key+'`' in runbook for key in ('ATLAS_LEGACY','ATLAS_PREVIOUS','ATLAS_PREVIOUS_PATCH'))
     html = (ROOT/'web/methods.html').read_text()
     assert html.count('<h3 id="guide-chapter-') == 13 and html.count('>Source terms</a>') == 16
     assert all(f'id="{key}"' in html for key in ('about','guide','sources','disclaimers'))

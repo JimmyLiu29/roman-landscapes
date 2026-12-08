@@ -2,14 +2,48 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
+import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def write(path, data):
     path.write_text(json.dumps(data, indent=2, sort_keys=True)+'\n')
+
+
+def build_command():
+    frozen = os.environ.get('ATLAS_SHELL_FROM')
+    if frozen:
+        return [sys.executable, '-I', '-B', Path(__file__).resolve(), '--shell-from', frozen]
+    return [ROOT/'bin/build']
+
+
+def refresh_shell(reference):
+    sys.path.insert(0, str(ROOT/'scripts'))
+    from pipeline import DIST, digest, shell_sources, worker_text
+
+    manifest = (reference/'release.json').read_bytes()
+    assert reference.resolve() != DIST.resolve() and (DIST/'release.json').read_bytes() == manifest
+    files = json.loads(manifest)['files']
+    assert {f['path'] for f in files} == {p.relative_to(DIST).as_posix() for p in (DIST/'packs').rglob('*') if p.is_file()}
+    for item in files:
+        assert digest(DIST/item['path']) == item['sha256'] == digest(reference/item['path'])
+    sources = shell_sources()
+    with tempfile.TemporaryDirectory(dir=DIST.parent) as tmp:
+        stage = Path(tmp)
+        (stage/'release.json').write_bytes(manifest)
+        for name, source in sources.items():
+            target = stage/name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(source.read_bytes())
+        (stage/'sw.js').write_text(worker_text(stage, sources))
+        for name in sorted(sources, key=lambda name: name == 'sw.js'):
+            if (stage/name).read_bytes() != (DIST/name).read_bytes():
+                (stage/name).replace(DIST/name)
 
 
 def compare(evidence, reference=None):
@@ -19,7 +53,7 @@ def compare(evidence, reference=None):
         for command in ('build', 'verify'):
             with (evidence / f'offline-{run}-{command}.log').open('wb') as log:
                 subprocess.run(['/usr/bin/sandbox-exec', '-p', '(version 1)(allow default)(deny network*)',
-                                ROOT/'bin'/command], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True)
+                                *(build_command() if command=='build' else [ROOT/'bin/verify'])], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True)
         dist = ROOT / 'dist'
         hashes = {str(f.relative_to(dist)):hashlib.sha256(f.read_bytes()).hexdigest()
                   for f in sorted(dist.rglob('*')) if f.is_file()}
@@ -30,6 +64,8 @@ def compare(evidence, reference=None):
     release = json.loads((dist/'release.json').read_bytes())
     result = dict(release=release['id'], identicalFiles=len(hashes), network='macOS Seatbelt deny network*',
                   commands={'build':[0,0], 'verify':[0,0]})
+    if os.environ.get('ATLAS_SHELL_FROM'):
+        result['build_scope'] = 'shell with frozen pack'
     if reference:
         paths = ['release.json', *(f['path'] for f in release['files'])]
         for name in paths:
@@ -41,7 +77,13 @@ def compare(evidence, reference=None):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('evidence', type=Path)
+    parser.add_argument('evidence', type=Path, nargs='?')
+    parser.add_argument('--shell-from', type=Path)
     parser.add_argument('--reference', type=Path)
     args = parser.parse_args()
-    compare(args.evidence, args.reference)
+    if args.shell_from:
+        refresh_shell(args.shell_from)
+    elif args.evidence:
+        compare(args.evidence, args.reference)
+    else:
+        parser.error('Supply an evidence directory or --shell-from DIRECTORY.')

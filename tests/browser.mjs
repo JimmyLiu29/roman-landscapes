@@ -374,8 +374,9 @@ async function migrations() {
   return {legacy:manifest.id,automatic:true,storedPackage:true};
 }
 
-async function previousPackage(previous,expected) {
-  assert(previous,'Supply the archived schema 2 site in ATLAS_PREVIOUS');
+async function previousPackage(variable,expected) {
+  const previous=process.env[variable];
+  assert(previous,'Supply the archived schema 2 site in '+variable);
   const manifest=JSON.parse(await readFile(path.join(previous,'release.json')));
   assert.equal(manifest.id,expected);
   serving=previous;
@@ -387,7 +388,10 @@ async function previousPackage(previous,expected) {
   assert.equal((await savedState(page)).id,manifest.id);
   await stop();await close();page=await launch(dir,true);await openAtlas(page);
   const options=page.locator('[data-tier=roads]').locator('..');
+  const rail=page.locator('#atlas-layers .layer-control').first();
+  const rowHeight=(await rail.boundingBox()).height;
   await options.locator('summary').click();
+  assert.equal((await rail.boundingBox()).height,rowHeight);
   assert.equal(await page.locator('#road-type').count(),1);
   assert(await page.locator('#road-type').evaluate(n=>n.hidden));
   await page.locator('[data-tier=roads]').selectOption('all');
@@ -416,11 +420,29 @@ async function withoutWebGL() {
   assert(await page.locator('#search-panel').isVisible());
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth===document.documentElement.clientWidth),true);
   await page.locator('#search').fill(fixture?'Roma':'Pompeii');
-  await page.locator('#search-results button').first().waitFor();await shot(page,'no-webgl-search');
+  await page.locator('#search-results button').first().waitFor();
+  const layouts=[];
+  for (const [width,height] of [[1280,800],[390,844]]) {
+    await page.setViewportSize({width,height});
+    await page.evaluate(()=>window.scrollTo(0,0));
+    const bounds=await page.evaluate(()=>{
+      const rect=s=>document.querySelector(s).getBoundingClientRect().toJSON();
+      return {header:rect('header'),side:rect('aside'),alert:rect('#map-error'),workspace:rect('#workspace')};
+    });
+    const {header,side,alert,workspace}=bounds;
+    assert(workspace.top>=alert.bottom && workspace.width>0 && workspace.height>0,JSON.stringify(bounds));
+    if (width>=741) assert(workspace.left>=side.right && alert.left>=side.right);
+    else assert(alert.top>=header.bottom && workspace.top>=header.bottom);
+    assert(workspace.right<=width && workspace.left>=0 && workspace.top<height);
+    layouts.push({width,height,...bounds});
+    await shot(page,'no-webgl-'+width+'x'+height);
+  }
+  await page.setViewportSize({width:1280,height:800});await shot(page,'no-webgl-search');
   await page.locator('#search-results button').first().click();await page.locator('#record-panel[data-loaded]').waitFor();
-  assert(await page.locator('#view-map').isHidden());await dismiss(page);
+  assert(await page.locator('#view-map').isHidden());await page.keyboard.press('Escape');
+  await page.locator('#workspace').waitFor({state:'hidden'});assert.equal(new URL(page.url()).hash,'');
   await page.locator('[data-archive="oxford-karanis"]').click();await page.locator('#search-results button').first().click();
-  await page.locator('#record-panel[data-loaded]').waitFor();await close();return {archives:true,search:true};
+  await page.locator('#record-panel[data-loaded]').waitFor();await close();return {archives:true,search:true,escape:true,layouts};
 }
 
 async function installingRace() {
@@ -485,6 +507,23 @@ async function installed(page) {
   return {installed:true,standalone:true,coldOffline:true,networkOnlyProbe:connection,closedProxyAtStartup:true,platform:process.platform,state};
 }
 
+async function missionLayout(page,requiredHeadroom) {
+  const copy=page.getByRole('region',{name:'Mission and attribution'});
+  assert.equal(await copy.getAttribute('tabindex'),'0');
+  const metrics=await copy.evaluate(node=>{
+    const dialog=node.closest('dialog'), box=node.getBoundingClientRect();
+    const items=[...node.querySelectorAll('li'),node.lastElementChild];
+    return {scrollHeight:node.scrollHeight,clientHeight:node.clientHeight,
+      headroom:parseFloat(getComputedStyle(dialog).maxHeight)-dialog.getBoundingClientRect().height,
+      visible:items.every(item=>item.getBoundingClientRect().top>=box.top && item.getBoundingClientRect().bottom<=box.bottom),
+      principles:items.length-1,attribution:items.at(-1).textContent};
+  });
+  assert(metrics.scrollHeight<=metrics.clientHeight && metrics.headroom>=requiredHeadroom,JSON.stringify(metrics));
+  assert(metrics.visible && metrics.principles===3);
+  for (const name of ['Project Attribution.','Jimmy Liu','Fang, Xinjie','Classical Cat Digital Humanities Lab']) assert(metrics.attribution.includes(name));
+  return metrics;
+}
+
 async function firstVisits() {
   const page=await launch(path.join(work,'new-visitor'));
   const button=page.locator('#open-mission'), modal=page.locator('#mission-dialog');
@@ -493,7 +532,12 @@ async function firstVisits() {
   for (const phrase of ['Digital Humanities Historical Atlas','Mission.','Jimmy Liu','Fang, Xinjie','Classical Cat Digital Humanities Lab']) {
     assert((await modal.textContent()).includes(phrase),phrase);
   }
+  const desktop=await missionLayout(page,35);
   await shot(page,'first-visit-mission-modal-1280x800');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('roman_landscapes_mission_seen_v1')),'1');
+  await modal.getByRole('link',{name:'Dataset Guide'}).click();
+  await page.getByRole('link',{name:'Back to Atlas'}).click();await ready(page,{keepMission:true});
+  assert(await modal.isHidden());await button.click();
   await modal.getByText('Explore the Atlas').click();await page.reload();await ready(page,{keepMission:true});
   assert(await modal.isHidden());
   for (const close of ['escape','backdrop','button']) {
@@ -514,26 +558,42 @@ async function firstVisits() {
   await phone.setViewportSize({width:390,height:844});await phone.goto(origin);await ready(phone,{keepMission:true});
   assert(await phone.locator('#mission-dialog').isVisible());
   assert(await phone.locator('#mission-dialog').evaluate(n=>n.scrollTop===0 && n.querySelector('#mission-copy').scrollTop===0));
+  const mobile=await missionLayout(phone,0);
   await shot(phone,'mobile-mission-modal-390x844');
+  await phone.setViewportSize({width:320,height:568});
+  const copy=phone.locator('#mission-copy');
+  assert(await copy.evaluate(n=>n.scrollHeight>n.clientHeight));
+  await copy.focus();await phone.keyboard.press('ArrowDown');
+  await phone.waitForFunction(()=>document.querySelector('#mission-copy').scrollTop>0);
   const deep=await launch(path.join(work,'new-deep-link')), id=fixture?'demo:wreck':'shipwrecks:wreck:107';
   await deep.goto(origin+'/#record='+encodeURIComponent(id));await ready(deep,{keepMission:true});
   await deep.locator('#record-panel[data-loaded="'+id+'"]').waitFor();
   assert(await deep.locator('#mission-dialog').isHidden());
   assert.equal(await deep.evaluate(()=>localStorage.getItem('roman_landscapes_mission_seen_v1')),null);
   await dismiss(deep);await deep.locator('#open-mission').click();await deep.locator('#mission-dialog[open]').waitFor();
-  await close();return {footerBottom:bottom,heading,trigger,deepLink:id};
+  await deep.evaluate(id=>{location.hash='record='+encodeURIComponent(id);},id);
+  await deep.locator('#record-panel[data-loaded="'+id+'"]').waitFor();
+  assert(await deep.locator('#mission-dialog').isHidden());assert.equal(await deep.locator('dialog:modal').count(),1);
+  await close();return {footerBottom:bottom,heading,trigger,deepLink:id,desktop,mobile,shortScreenKeyboardScroll:true};
 }
 
 async function roadHierarchy() {
   const page=await launch(path.join(work,'road-hierarchy'));await openAtlas(page);
   const tier=page.locator('[data-tier=roads]'), hierarchy=page.locator('#road-type');
   const count=async()=> (await page.locator('[data-count=roads]').innerText()).trim();
+  const header=page.locator('aside header');
+  const headerY=(await header.boundingBox()).y;
   await tier.locator('..').locator('summary').click();
+  assert.equal((await header.boundingBox()).y,headerY);
   await page.locator('[data-layer=roads]').uncheck();assert(await tier.isDisabled() && await hierarchy.isDisabled());
   await page.locator('[data-layer=roads]').check();
-  for (const [level,type,expected] of [['all','Main Road','(5,698)'],['all','Secondary Road','(9,071)'],
-      ['probable','Main Road','(5,532)'],['certain','Main Road','(639)']]) {
+  const counts=fixture?{main:'(2)',secondary:'(2)',probable:'(1)',certain:'(1)'}:
+    {main:'(5,698)',secondary:'(9,071)',probable:'(5,532)',certain:'(639)'};
+  const ferry=page.locator('[data-group=roads] .key-ferry').locator('..');
+  for (const [level,type,expected] of [['all','Main Road',counts.main],['all','Secondary Road',counts.secondary],
+      ['probable','Main Road',counts.probable],['certain','Main Road',counts.certain]]) {
     await tier.selectOption(level);await hierarchy.selectOption(type);assert.equal(await count(),expected);
+    assert.equal(await ferry.isVisible(),type==='Secondary Road');
     if (level==='all' && type==='Main Road') {
       await mapHandle(page);await page.waitForFunction(()=>window.atlasTestMap.loaded());
       assert(await page.locator('.footer-links a').last().evaluate(n=>n.getBoundingClientRect().bottom<=800));
@@ -541,14 +601,14 @@ async function roadHierarchy() {
     }
   }
   await tier.selectOption('auto');await page.waitForFunction(()=>window.atlasTestMap.loaded());
-  assert.equal(await count(),'(5,532)');
-  await page.evaluate(()=>window.atlasTestMap.jumpTo({zoom:6}));assert.equal(await count(),'(5,698)');
+  assert.equal(await count(),counts.probable);
+  await page.evaluate(()=>window.atlasTestMap.jumpTo({zoom:6}));assert.equal(await count(),counts.main);
   await tier.selectOption('certain');
   for (const mode of ['simple','natural']) {
     await page.locator('[value='+mode+']').check();assert.equal(await hierarchy.inputValue(),'Main Road');
   }
   await page.reload();await ready(page);assert.equal(await hierarchy.inputValue(),'Main Road');
-  assert.equal(await tier.inputValue(),'certain');assert.equal(await count(),'(639)');
+  assert.equal(await tier.inputValue(),'certain');assert.equal(await count(),counts.certain);
   await mapHandle(page);
   const fc=await readPack('roads.geojson.gz');
   const secondary=fc.features.find(f=>f.properties.road_type==='Secondary Road' && f.properties.certainty==='Certain');
@@ -580,7 +640,7 @@ async function roadHierarchy() {
 try {
   await serve();
   await test('Mission and first visits',firstVisits);
-  if (!fixture) await test('Road hierarchy',roadHierarchy);
+  await test('Road hierarchy',roadHierarchy);
   let page=await launch();await openAtlas(page);
   await siteCases(page,{test,rows,edges,detail,fixture,release:base,shot});
   await workspaceCases(page,{test,rows,fixture,shot,detail});
@@ -625,8 +685,8 @@ try {
   await test('T-A6',async()=>{
     page=await rollback(page);const fixes=await repairAndRemove(page);
     const oneClick=await detailReload();const migration=await migrations();const previous=fixture?[]:[
-      await previousPackage(process.env.ATLAS_PREVIOUS,'atlas-9be34564df52ae5b'),
-      await previousPackage(process.env.ATLAS_PREVIOUS_PATCH,'atlas-65bdc839b78a31cf')];await installingRace();
+      await previousPackage('ATLAS_PREVIOUS','atlas-9be34564df52ae5b'),
+      await previousPackage('ATLAS_PREVIOUS_PATCH','atlas-65bdc839b78a31cf')];await installingRace();
     return {...migration,previous,...fixes,detail404:oneClick,rollback:['cancel','quota','checksum','gzip','shard closure','schema 99'],repair:['equal length','missing','cancel','quota'],installingRace:true};
   });
   await test('T-A8',async()=>{
