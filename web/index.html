@@ -13,7 +13,7 @@
   <main>
     <aside aria-label="Atlas controls">
       <header>
-        <h1>Roman Landscapes</h1>
+        <div class="brand"><h1>Roman Landscapes</h1><button type="button" id="open-mission" aria-haspopup="dialog" aria-label="Mission &amp; About"><span>Mission &amp; </span>About</button></div>
         <form id="search-launch"><label for="query-launch">Search the atlas</label>
           <input id="query-launch" type="search" placeholder="Place, person or source ID">
           <button type="submit">Search &amp; archives</button></form>
@@ -55,6 +55,22 @@
       </details>
     </section>
   </main>
+<dialog id="mission-dialog" aria-labelledby="mission-title">
+  <div class="mission-heading">
+    <p>Digital Humanities Historical Atlas</p>
+    <form method="dialog"><button aria-label="Close mission dialog">Close</button></form>
+  </div>
+  <h2 id="mission-title">Roman Landscapes <span>(509 BCE – 565 CE)</span></h2>
+  <div id="mission-copy"><p><strong>Mission.</strong> <em>Roman Landscapes</em> brings scattered evidence for the Roman world—urban settlements, terrestrial roads, modeled sea lanes, mines, shipwrecks, amphora assemblages, papyrus tax rolls, agricultural presses, stone quarries, water-lifting technologies, and political and military lives—into one open, offline-capable geographic workspace. Spanning the Roman Republic through Late Antiquity (509 BCE – 565 CE), the atlas integrates <strong>75,223 records across 16 scholarly sources</strong> so students, teachers, and researchers can examine infrastructure, economic production, and historical events in a shared physical landscape.</p>
+<ul>
+<li><strong>Source discipline:</strong> Preserves native identifiers, epistemic certainty tiers, chronological margins, and measurement units without unverified cross-dataset joins or reconstructed provincial borders.</li>
+<li><strong>Map and archive together:</strong> Pairs spatial layers with full-text archival browsing for unmapped papyrus transactions, quarries, and technical references.</li>
+<li><strong>Open and offline by design:</strong> Runs entirely as a static, installable web atlas with no user accounts, tracking, or external runtime dependencies.</li>
+</ul>
+<p><strong>Project Attribution.</strong> Created by <strong>Jimmy Liu</strong>, with academic and technical guidance from <strong>Fang, Xinjie</strong> and <strong>Classical Cat Digital Humanities Lab</strong>.</p></div>
+  <footer><form method="dialog"><button class="primary" autofocus>Explore the Atlas</button></form>
+    <nav aria-label="Further reading"><a href="/methods.html#sources">Methods, Sources &amp; Disclaimers</a> · <a href="/methods.html#guide">Dataset Guide</a></nav></footer>
+</dialog>
 <dialog id="workspace" aria-label="Search and record workspace">
   <div class="workspace-bar">
     <button id="back-record" hidden>← Back</button><button id="view-map" hidden>View on map</button>

@@ -6,7 +6,7 @@ import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {gzipSync,gunzipSync} from 'node:zlib';
-import {workspaceCases,siteCases,ready,openRecord,checkGuide,searchWorkspace,dismiss} from './browser-site.mjs';
+import {workspaceCases,siteCases,ready,mapHandle,openRecord,checkGuide,searchWorkspace,dismiss} from './browser-site.mjs';
 
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root=fileURLToPath(new URL('../',import.meta.url));
@@ -374,23 +374,33 @@ async function migrations() {
   return {legacy:manifest.id,automatic:true,storedPackage:true};
 }
 
-async function previousPackage() {
-  const previous=process.env.ATLAS_PREVIOUS;
+async function previousPackage(previous,expected) {
   assert(previous,'Supply the archived schema 2 site in ATLAS_PREVIOUS');
   const manifest=JSON.parse(await readFile(path.join(previous,'release.json')));
-  assert.equal(manifest.id,'atlas-9be34564df52ae5b');
+  assert.equal(manifest.id,expected);
   serving=previous;
-  const dir=path.join(work,'previous-schema-two');
+  const dir=path.join(work,'previous-'+expected);
   let page=await launch(dir);await openAtlas(page);await savePack(page);
   await close();serving=dist;page=await launch(dir);await page.goto(origin);
   await page.evaluate(async()=>{await (await navigator.serviceWorker.ready).update();});
   await page.locator('#update-app').click();await page.locator('#search-launch').waitFor();await ready(page);
   assert.equal((await savedState(page)).id,manifest.id);
   await stop();await close();page=await launch(dir,true);await openAtlas(page);
+  const options=page.locator('[data-tier=roads]').locator('..');
+  await options.locator('summary').click();
+  assert.equal(await page.locator('#road-type').count(),1);
+  assert(await page.locator('#road-type').evaluate(n=>n.hidden));
+  await page.locator('[data-tier=roads]').selectOption('all');
+  assert.equal((await page.locator('[data-count=roads]').innerText()).trim(),'(14,769)');
+  await mapHandle(page);await page.waitForFunction(()=>window.atlasTestMap.loaded());
+  assert(await page.evaluate(()=>window.atlasTestMap.queryRenderedFeatures({layers:['roads']}).length>0));
   await openRecord(page,'shipwrecks:wreck:107');
   assert.match(await page.locator('#record-content').innerText(),/Dating comment/i);await dismiss(page);
   await checkGuide(page);await serve();await context.setOffline(false);await page.reload();await ready(page);
   await clickAndReload(page,'#update-maps');assert.equal((await savedState(page)).id,base.id);
+  await options.locator('summary').click();
+  await page.locator('#road-type').selectOption('Main Road');
+  assert.equal((await page.locator('[data-count=roads]').innerText()).trim(),'(5,698)');
   await openRecord(page,'shipwrecks:wreck:107');assert.match(await page.locator('#record-content').innerText(),/Artemis/i);
   await close();return {from:manifest.id,to:base.id,offlineBeforeUpgrade:true};
 }
@@ -399,6 +409,11 @@ async function withoutWebGL() {
   const page=await launch(path.join(work,'no-webgl'),false,false,['--disable-webgl','--disable-webgl2']);
   await page.goto(origin);await page.locator('#workspace[open]').waitFor({timeout:90000});
   assert.match(await page.locator('#map-error').innerText(),/WebGL2/);
+  assert(await page.locator('#mission-dialog').isHidden());
+  await page.locator('#open-mission').click();
+  await page.locator('#mission-dialog[open]').waitFor();
+  await page.keyboard.press('Escape');
+  assert(await page.locator('#search-panel').isVisible());
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth===document.documentElement.clientWidth),true);
   await page.locator('#search').fill(fixture?'Roma':'Pompeii');
   await page.locator('#search-results button').first().waitFor();await shot(page,'no-webgl-search');
@@ -470,14 +485,110 @@ async function installed(page) {
   return {installed:true,standalone:true,coldOffline:true,networkOnlyProbe:connection,closedProxyAtStartup:true,platform:process.platform,state};
 }
 
+async function firstVisits() {
+  const page=await launch(path.join(work,'new-visitor'));
+  const button=page.locator('#open-mission'), modal=page.locator('#mission-dialog');
+  await page.goto(origin);await ready(page,{keepMission:true});
+  assert(await modal.isVisible());
+  for (const phrase of ['Digital Humanities Historical Atlas','Mission.','Jimmy Liu','Fang, Xinjie','Classical Cat Digital Humanities Lab']) {
+    assert((await modal.textContent()).includes(phrase),phrase);
+  }
+  await shot(page,'first-visit-mission-modal-1280x800');
+  await modal.getByText('Explore the Atlas').click();await page.reload();await ready(page,{keepMission:true});
+  assert(await modal.isHidden());
+  for (const close of ['escape','backdrop','button']) {
+    await button.click();
+    if (close==='escape') await page.keyboard.press('Escape');
+    else if (close==='backdrop') await page.mouse.click(2,2);
+    else await modal.getByRole('button',{name:'Close mission dialog'}).click();
+    await modal.waitFor({state:'hidden'});
+    assert(await button.evaluate(n=>n===document.activeElement));
+  }
+  const heading=await page.locator('.brand h1').boundingBox(), trigger=await button.boundingBox();
+  assert(heading.x+heading.width<=trigger.x && heading.y<trigger.y+trigger.height && trigger.y<heading.y+heading.height);
+  assert(await page.locator('aside').evaluate(n=>n.scrollWidth===n.clientWidth));
+  assert.equal(await page.locator('.layer-control details[open]').count(),0);
+  const bottom=await page.locator('.footer-links a').last().evaluate(n=>n.getBoundingClientRect().bottom);
+  assert(bottom<=800 && await page.locator('aside').evaluate(n=>n.scrollTop===0));
+  const phone=await launch(path.join(work,'new-mobile'));
+  await phone.setViewportSize({width:390,height:844});await phone.goto(origin);await ready(phone,{keepMission:true});
+  assert(await phone.locator('#mission-dialog').isVisible());
+  assert(await phone.locator('#mission-dialog').evaluate(n=>n.scrollTop===0 && n.querySelector('#mission-copy').scrollTop===0));
+  await shot(phone,'mobile-mission-modal-390x844');
+  const deep=await launch(path.join(work,'new-deep-link')), id=fixture?'demo:wreck':'shipwrecks:wreck:107';
+  await deep.goto(origin+'/#record='+encodeURIComponent(id));await ready(deep,{keepMission:true});
+  await deep.locator('#record-panel[data-loaded="'+id+'"]').waitFor();
+  assert(await deep.locator('#mission-dialog').isHidden());
+  assert.equal(await deep.evaluate(()=>localStorage.getItem('roman_landscapes_mission_seen_v1')),null);
+  await dismiss(deep);await deep.locator('#open-mission').click();await deep.locator('#mission-dialog[open]').waitFor();
+  await close();return {footerBottom:bottom,heading,trigger,deepLink:id};
+}
+
+async function roadHierarchy() {
+  const page=await launch(path.join(work,'road-hierarchy'));await openAtlas(page);
+  const tier=page.locator('[data-tier=roads]'), hierarchy=page.locator('#road-type');
+  const count=async()=> (await page.locator('[data-count=roads]').innerText()).trim();
+  await tier.locator('..').locator('summary').click();
+  await page.locator('[data-layer=roads]').uncheck();assert(await tier.isDisabled() && await hierarchy.isDisabled());
+  await page.locator('[data-layer=roads]').check();
+  for (const [level,type,expected] of [['all','Main Road','(5,698)'],['all','Secondary Road','(9,071)'],
+      ['probable','Main Road','(5,532)'],['certain','Main Road','(639)']]) {
+    await tier.selectOption(level);await hierarchy.selectOption(type);assert.equal(await count(),expected);
+    if (level==='all' && type==='Main Road') {
+      await mapHandle(page);await page.waitForFunction(()=>window.atlasTestMap.loaded());
+      assert(await page.locator('.footer-links a').last().evaluate(n=>n.getBoundingClientRect().bottom<=800));
+      await shot(page,'sidebar-header-and-roads-filter-1280x800');
+    }
+  }
+  await tier.selectOption('auto');await page.waitForFunction(()=>window.atlasTestMap.loaded());
+  assert.equal(await count(),'(5,532)');
+  await page.evaluate(()=>window.atlasTestMap.jumpTo({zoom:6}));assert.equal(await count(),'(5,698)');
+  await tier.selectOption('certain');
+  for (const mode of ['simple','natural']) {
+    await page.locator('[value='+mode+']').check();assert.equal(await hierarchy.inputValue(),'Main Road');
+  }
+  await page.reload();await ready(page);assert.equal(await hierarchy.inputValue(),'Main Road');
+  assert.equal(await tier.inputValue(),'certain');assert.equal(await count(),'(639)');
+  await mapHandle(page);
+  const fc=await readPack('roads.geojson.gz');
+  const secondary=fc.features.find(f=>f.properties.road_type==='Secondary Road' && f.properties.certainty==='Certain');
+  const id=secondary.properties.record_id;
+  await openRecord(page,id);
+  assert(await page.locator('#selection-notice').isVisible());await page.locator('#view-map').click();
+  await page.waitForFunction(()=>window.atlasTestMap.loaded());
+  assert(await page.evaluate(async id=>(await window.atlasTestMap.getSource('selected-record').getData()).features.some(f=>f.properties.id===id),id));
+  await page.locator('#clear-selection').click();
+  await tier.locator('..').locator('summary').click();
+  await hierarchy.selectOption('Secondary Road');await page.waitForFunction(()=>window.atlasTestMap.loaded());
+  const mid=await page.evaluate(id=>{
+    const map=window.atlasTestMap;
+    const f=map.queryRenderedFeatures({layers:['roads','roads-tentative']}).find(f=>f.properties.record_id===id);
+    const line=f.geometry.type==='MultiLineString'?f.geometry.coordinates[0]:f.geometry.coordinates;
+    const [a,b]=line;const {x,y}=map.project([(a[0]+b[0])/2,(a[1]+b[1])/2]);return {x,y};
+  },id);
+  await hierarchy.selectOption('Main Road');await page.waitForFunction(()=>window.atlasTestMap.loaded());
+  assert(await page.evaluate(()=>['roads','roads-tentative'].every(layer=>
+    window.atlasTestMap.getFilter(layer).flat(Infinity).includes('road_type'))));
+  assert(await page.evaluate(()=>window.atlasTestMap.queryRenderedFeatures({layers:['roads','roads-tentative']})
+    .every(f=>f.properties.road_type==='Main Road' && f.properties.certainty==='Certain')));
+  await page.locator('#map canvas').click({position:mid});
+  assert.equal(await page.locator('#record-panel').getAttribute('data-loaded')===id,false);
+  assert.equal(await page.locator('#overlap-records [data-record="'+id+'"]').count(),0);
+  await close();return {hiddenSecondary:id,point:mid};
+}
+
 try {
   await serve();
+  await test('Mission and first visits',firstVisits);
+  if (!fixture) await test('Road hierarchy',roadHierarchy);
   let page=await launch();await openAtlas(page);
   await siteCases(page,{test,rows,edges,detail,fixture,release:base,shot});
   await workspaceCases(page,{test,rows,fixture,shot,detail});
   await test('T-A5a',async()=>{
     await savePack(page);assert.equal((await savedState(page)).id,base.id);await close();await stop();
     page=await launch(profile,true);await openAtlas(page);
+    await page.locator('#open-mission').click();
+    await page.locator('#mission-dialog[open]').getByText('Explore the Atlas').click();
     for (const box of await page.locator('[data-layer]').all()) {await box.uncheck();await box.check();}
     for (const id of base.datasets.map(d=>d.id)) {
       const r=rows.filter(r=>r.source===id).at(-1);await openRecord(page,r.id);
@@ -513,7 +624,9 @@ try {
   });
   await test('T-A6',async()=>{
     page=await rollback(page);const fixes=await repairAndRemove(page);
-    const oneClick=await detailReload();const migration=await migrations();const previous=fixture?null:await previousPackage();await installingRace();
+    const oneClick=await detailReload();const migration=await migrations();const previous=fixture?[]:[
+      await previousPackage(process.env.ATLAS_PREVIOUS,'atlas-9be34564df52ae5b'),
+      await previousPackage(process.env.ATLAS_PREVIOUS_PATCH,'atlas-65bdc839b78a31cf')];await installingRace();
     return {...migration,previous,...fixes,detail404:oneClick,rollback:['cancel','quota','checksum','gzip','shard closure','schema 99'],repair:['equal length','missing','cancel','quota'],installingRace:true};
   });
   await test('T-A8',async()=>{

@@ -52,10 +52,13 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
     }, {activity:0, biography:0, both:0});
   const neighbors=relationIndex(edges,byID);
   const contents=new Map(files.map((file,i)=>[file.id,collections[i]]));
+  const roadFeatures=contents.get('roads')?.features || [];
+  const hasRoadTypes=roadFeatures.some(f=>typeof f.properties?.road_type==='string');
+  const roadTypes=new Map([['Main Road','Main roads'],['Secondary Road','Secondary roads']]);
   const styles=files.flatMap(file=>file.styles.map(style=>({...style,source:file.id,drawOrder:file.drawOrder})));
   const sourceGroup=new Map(groups.flatMap(group=>group.sources.map(source=>[source.id,group])));
   const attributes=new Map(collections.flatMap(fc=>fc.features.map(f=>[f.properties.occurrence_id,f.properties])));
-  const state={...preferences,state_schema:2,tiers:{...preferences?.tiers},
+  const state={...preferences,state_schema:2,roadType:roadTypes.has(preferences?.roadType)?preferences.roadType:'',tiers:{...preferences?.tiers},
     categories:{economy:preferences?.state_schema===2 ? preferences.categories?.economy || '' : ''}};
   for (const g of groups) {
     state[g.id]=(!g.defaultVisible && preferences?.state_schema!==2) ? false : preferences?.[g.id] ?? g.defaultVisible;
@@ -76,6 +79,7 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
   function allowed(layer,props) {
     const group=sourceGroup.get(layer);
     if (!visible(layer) || (state.categories[group?.id] && props?.category!==state.categories[group.id])) return false;
+    if (layer==='roads' && hasRoadTypes && state.roadType && props?.road_type!==state.roadType) return false;
     const values=currentTier.get(layer)?.values;
     return !values || values.includes(props?.[group.tier.field]);
   }
@@ -111,7 +115,8 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
     if (remember && view) trail.push(snapshot());
     if (!dialog.open) {
       if (!view) opener=document.activeElement;
-      dialog.showModal();
+      if (map) dialog.showModal();
+      else {dialog.classList.add('archive-workspace');dialog.show();}
     }
     view=type;
     $('#selection-pill').hidden=true;
@@ -181,6 +186,7 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
       ui.count.textContent=' ('+counts.join(' · ')+')';
       ui.legend.hidden=state[group.id]===false;
       if(ui.select) ui.select.disabled=!ui.input.checked;
+      if(ui.hierarchy) ui.hierarchy.disabled=!ui.input.checked;
       if(ui.sub) ui.sub.disabled=!ui.input.checked;
       for(const {key,values,source} of ui.keys) {
         key.hidden=!visible(source) || Boolean(state.categories[group.id] && !values?.includes(state.categories[group.id])) || Boolean(values && choice?.values && !values.some(v=>choice.values.includes(v)));
@@ -190,15 +196,17 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
       const group=sourceGroup.get(style.source);
       const choice=currentTier.get(style.source);
       const categoryValue=state.categories[group.id] || '';
+      const roadType=style.source==='roads' && hasRoadTypes && state.roadType;
       const visibility=visible(style.source)?'visible':'none';
       const previous=applied.get(style.id);
-      if (!previous || previous.choice!==choice || previous.categoryValue!==categoryValue) {
+      if (!previous || previous.choice!==choice || previous.categoryValue!==categoryValue || previous.roadType!==roadType) {
         const conditions=[style.filter, choice?.values && ['in',['get',group.tier.field],['literal',choice.values]],
+          roadType && ['==',['get','road_type'],roadType],
           categoryValue && ['==',['get','category'],categoryValue]].filter(Boolean);
         map?.setFilter(style.id, conditions.length>1?['all',...conditions]:conditions[0] || null);
       }
       if (previous?.visibility!==visibility) map?.setLayoutProperty(style.id,'visibility',visibility);
-      applied.set(style.id,{choice,categoryValue,visibility});
+      applied.set(style.id,{choice,categoryValue,roadType,visibility});
     }
     clearHover(); highlight(); showPicker();
   }
@@ -239,6 +247,18 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
       }
       select.value=state.tiers[group.id]; ui.select=select; options.append(select);
       select.onchange=()=>{state.tiers[group.id]=select.value;save();};
+    }
+    if (group.id==='roads') {
+      const select=element('select');
+      select.id='road-type'; select.hidden=!hasRoadTypes;
+      select.setAttribute('aria-label','Terrestrial road hierarchy');
+      select.add(new Option('All road types ('+number(roadFeatures.length)+')',''));
+      for (const [value,label] of roadTypes) {
+        const count=roadFeatures.filter(f=>f.properties.road_type===value).length;
+        select.add(new Option(label+' ('+number(count)+')',value));
+      }
+      select.value=state.roadType; ui.hierarchy=select; options.append(select);
+      select.onchange=()=>{state.roadType=select.value;save();};
     }
     for(const file of group.sources.filter(file=>file.switchLabel)) {
       const sub=element('input'), name=element('label'); name.className='layer-sub';

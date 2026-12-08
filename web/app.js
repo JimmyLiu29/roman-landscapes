@@ -6,6 +6,22 @@ import { activeRelease, downloadRelease, fileHash, localFile, readState, recover
 
 maplibregl.setWorkerUrl('/vendor/maplibre-gl/maplibre-gl-worker.mjs');
 const $ = selector => document.querySelector(selector);
+const mission = $('#mission-dialog');
+const missionButton = $('#open-mission');
+const seenKey = 'roman_landscapes_mission_seen_v1';
+let missionSeen = false;
+try { missionSeen = localStorage.getItem(seenKey) === '1'; } catch { /* Storage may be unavailable. */ }
+missionButton.onclick = () => mission.showModal();
+mission.addEventListener('close', () => {
+  missionSeen = true;
+  try { localStorage.setItem(seenKey, '1'); } catch { /* Remember for this visit. */ }
+  missionButton.focus({preventScroll:true});
+});
+mission.addEventListener('click', event => {
+  if (event.target !== mission) return;
+  const box = mission.getBoundingClientRect();
+  if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) mission.close();
+});
 const protocol = new pmtiles.Protocol();
 maplibregl.addProtocol('pmtiles', protocol.tile);
 let map, release, saved, abort, registration, installPrompt;
@@ -169,6 +185,7 @@ async function render() {
     $('#map').dataset.ready = String($('#map-error').hidden);
     mapErrorSinceIdle = false;
   };
+  if (!missionSeen && !mission.open && !$('#workspace').open && !mapErrorSinceIdle) mission.showModal();
   map.on('idle',ready);
   if (map.loaded()) ready();
   $('#reset').disabled=false; coordinates();

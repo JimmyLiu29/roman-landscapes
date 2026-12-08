@@ -163,9 +163,9 @@ aside button {padding:5px 7px}
 #selection-pill {position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;border-radius:24px;background:var(--paper);padding:4px 10px;box-shadow:0 2px 10px #18342b33;max-width:85%;font-size:13px}
 #selection-pill span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #selection-pill button {margin:0;padding:4px 8px;white-space:nowrap}
-#workspace {padding:0;border:1px solid #91a49b;border-radius:10px;width:min(960px,88vw);max-width:none;max-height:85dvh;color:#182e2b;background:rgba(250,249,245,.96);backdrop-filter:blur(12px);box-shadow:0 16px 55px #16342e40;overflow:hidden}
+:is(#workspace,#mission-dialog) {padding:0;border:1px solid #91a49b;border-radius:10px;width:min(960px,88vw);max-width:none;max-height:85dvh;color:#182e2b;background:rgba(250,249,245,.96);backdrop-filter:blur(12px);box-shadow:0 16px 55px #16342e40;overflow:hidden}
 #workspace[open]{display:flex;flex-direction:column}
-#workspace::backdrop {background:rgba(18,28,30,.32);backdrop-filter:blur(1.5px)}
+:is(#workspace,#mission-dialog)::backdrop {background:rgba(18,28,30,.32);backdrop-filter:blur(1.5px)}
 .workspace-bar {display:flex;align-items:center;gap:5px;padding:8px 18px;border-bottom:1px solid var(--line);flex:none}
 .workspace-bar button {margin:0}
 #close-record {margin-left:auto}
@@ -207,4 +207,37 @@ aside button {padding:5px 7px}
   #workspace{width:96vw;max-height:90dvh}.workspace-body{padding:14px}.workspace-bar{padding:6px;gap:2px}
   .workspace-bar button {padding:6px;font-size:12px;min-height:44px}
   .base-controls {margin:0 16px}
+}
+
+.brand {display:flex;align-items:center;justify-content:space-between;gap:5px}
+.brand h1 {font-size:24px;white-space:nowrap}
+#open-mission {margin:0;padding:4px 7px;border-radius:20px;white-space:nowrap;font-size:11px;background:#e8eee6}
+#workspace.archive-workspace {position:fixed;inset:60px 0 auto;z-index:2}
+#mission-dialog {width:min(680px,92vw);padding:clamp(16px,3vw,32px)}
+#mission-dialog[open] {display:flex;flex-direction:column}
+#mission-dialog :is(.mission-heading,h2,footer) {flex:none}
+#mission-copy {overflow:auto;overscroll-behavior:contain;min-height:0}
+@media (min-width:741px) {
+  #open-mission span {display:none}
+  aside:has([open] #road-type) {padding-block:10px}
+  aside:has([open] #road-type) :is(header,section) {padding-block:4px}
+  aside:has([open] #road-type) #atlas-layers .layer-control {min-height:22px}
+  aside:has([open] #road-type) #archives button {padding-block:1px}
+  aside:has([open] #road-type) .layer-control select {min-height:26px;padding-block:2px}
+}
+@media (max-width:350px) {#open-mission span {display:none}}
+.mission-heading {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.mission-heading p {margin:0;color:#50645d;font:650 11px/1.4 system-ui;letter-spacing:.09em;text-transform:uppercase}
+.mission-heading button {margin:0}
+#mission-title {margin:8px 0 14px;font:500 clamp(26px,3vw,38px)/1.1 Georgia,serif;letter-spacing:-.035em}
+#mission-title span {display:inline-block;font-size:.7em}
+#mission-copy {font-size:15px;line-height:1.5}
+#mission-copy p {margin:12px 0}
+#mission-copy li {margin:5px 0}
+#mission-dialog footer {padding:12px 0 0;background:transparent;font-size:13px}
+#mission-dialog footer button {margin:0}
+@media (max-width:740px) {
+  #mission-dialog {width:94vw;padding:14px 16px}
+  #mission-copy {font-size:14px;line-height:1.38}
+  #mission-dialog footer {gap:6px}
 }

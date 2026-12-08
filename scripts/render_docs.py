@@ -127,7 +127,7 @@ def outputs(directory):
     assert counts == [75223,16,23385,324,1208,414,944,150,794,383]
     files = {}
     for name in DOCUMENTS:
-        text = (ROOT/name).read_text().replace('The v0.2 catalog','The v0.2.1 catalog').replace('## Atlas v0.2\n','## Atlas v0.2.1\n')
+        text = (ROOT/name).read_text()
         text, count = re.subn(r'[\d,]+ bytes \([\d.]+ MiB / [\d.]+ MB\)', amount, text)
         assert count == 1, name
         for n in counts:
@@ -165,6 +165,10 @@ def outputs(directory):
               '<a href="/methods.html#about">About</a><br>\n        '
               '<a href="/methods.html#sources">Methods, Sources &amp; Disclaimers ↗</a></nav>')
     files['web/index.html'], replaced = re.subn(r'<nav class="footer-links".*?</nav>', footer, PAGE.read_text(), flags=re.S)
+    assert replaced == 1
+    mission = about.split('id="about-chapter-1"', 1)[1].split('</h3>', 1)[1].split('<h3 ', 1)[0].strip()
+    files['web/index.html'], replaced = re.subn(r'<div id="mission-copy">.*?</div>',
+        '<div id="mission-copy">'+mission+'</div>', files['web/index.html'], flags=re.S)
     assert replaced == 1
     files['web/methods.html'] = '\n'.join(page)+'\n'
     return files

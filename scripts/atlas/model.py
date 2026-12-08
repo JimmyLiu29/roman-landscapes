@@ -23,6 +23,7 @@ SPECIAL = {'hanson:bibliography': 'hanson_bibliography', 'hanson:unmatched': 'ha
            'itinere:bibliography': 'itinere_bibliography', 'itinere:fields': 'itinere_fields',
            'shipwrecks:unmatched': 'source_note', 'raad:totals': 'source_note'}
 RENDER_KINDS = set(KINDS.values()) | set(SPECIAL.values())
+ROAD_TYPES = {'Main Road': 5698, 'Secondary Road': 9071}
 LAYERS = ('settlements', 'roads', 'maritime', 'ports', 'economy', 'events', 'people', 'people-biography')
 GROUPS = ('maritime_endpoint', 'economic_place', 'findspot_assemblage', 'amphora_type', 'type_concordance',
           'document_place', 'event_town', 'person_activity_town', 'person_biography_town', 'person_event', 'archive_member')
@@ -282,6 +283,10 @@ class Atlas(foundation.Package):
                         d['display_precision'] = digits
                     boxes[layer] = bounds(geom)
                     props = dict(feature_index.get((layer, key), {}).get('properties', {}))
+                    if layer == 'roads':
+                        road_type = d['native']['Type']
+                        assert road_type in ROAD_TYPES, road_type
+                        props['road_type'] = road_type
                     props.pop('id', None)
                     oid = key + '#' + layer
                     props.update({k: r[k] for k in ('source','label','kind','category') if k in r},

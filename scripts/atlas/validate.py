@@ -9,7 +9,7 @@ import re
 
 from atlas.accounts import Accounts
 from atlas.fields import WARNING_CATALOG
-from atlas.model import ARCHIVES, GROUPS, LAYERS, RENDER_KINDS, bounds, shard_size
+from atlas.model import ARCHIVES, GROUPS, LAYERS, RENDER_KINDS, ROAD_TYPES, bounds, shard_size
 
 COUNTS = dict(zip(('hanson-cities','itinere','orbis-maritime','pleiades','oxford-mines','oxford-shipwrecks',
                    'raad','oxford-karanis','oxford-presses','oxford-quarries','oxford-water','wikidata-history'),
@@ -67,6 +67,16 @@ def spatial(layer, geometry):
             assert math.isfinite(lon) and -17 <= lon <= 55 and math.isfinite(lat) and 15 <= lat <= 63
 
 
+def check_road_types(features):
+    fields = {'occurrence_id', 'record_id', 'label', 'source', 'kind', 'certainty', 'ferry', 'road_type'}
+    types = Counter()
+    for feature in features:
+        props = feature['properties']
+        assert set(props) == fields
+        types[props['road_type']] += 1
+    assert types == ROAD_TYPES, types
+
+
 def verify(out):
     assert {p.name for p in out.iterdir()} == {'release.json','economy-report.json','history-report.json','packs'}
     reports = {name: read(out/(name+'-report.json')) for name in ('economy','history')}
@@ -111,6 +121,8 @@ def verify_pack(out, reports=None):
     for layer in LAYERS:
         collection = read(pack/(layer+'.geojson.gz'))
         assert collection['type'] == 'FeatureCollection' and len(collection['features']) == POINTS[layer]
+        if layer == 'roads':
+            check_road_types(collection['features'])
         for f in collection['features']:
             props = f['properties']
             key = props['record_id']

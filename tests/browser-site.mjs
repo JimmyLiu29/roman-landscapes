@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 
-export async function ready(page) {
+export async function ready(page, {keepMission=false}={}) {
   await page.locator('#map[data-ready=true]').waitFor({timeout:90000});
   await page.locator('#foundation-controls').waitFor();
   assert.equal(await page.locator('#map-error').isVisible(),false);
+  const firstVisit=page.locator('#mission-dialog[open]');
+  if (!keepMission && await firstVisit.count()) await firstVisit.getByText('Explore the Atlas',{exact:true}).click();
 }
 
 export async function dismiss(page) {
@@ -25,7 +27,7 @@ export async function openRecord(page,id) {
   await page.locator('#record-panel[data-loaded="'+id+'"]').waitFor();
 }
 
-async function mapHandle(page) {
+export async function mapHandle(page) {
   await page.evaluate(async()=>{
     if (window.atlasTestMap) return;
     const {Map:MapView}=await import('/vendor/maplibre-gl/maplibre-gl.mjs');

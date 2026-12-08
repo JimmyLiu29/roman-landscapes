@@ -92,6 +92,18 @@ class AtlasTests(unittest.TestCase):
                 model.gazetteer(b,copy.deepcopy(record),set())
             self.assertEqual(a.details,b.details)
 
+    def test_road_type_contract(self):
+        from atlas.validate import check_road_types
+        common = dict(occurrence_id='a#roads', record_id='a', label='Example', source='itinere',
+                      kind='Road segment', certainty='Certain', ferry=False)
+        main = {'properties':dict(common, road_type='Main Road')}
+        secondary = {'properties':dict(common, road_type='Secondary Road')}
+        features = [main]*5698 + [secondary]*9071
+        check_road_types(features)
+        for invalid in (common, dict(common, road_type=None), dict(common, road_type='Other'), main['properties']):
+            with self.subTest(invalid=invalid), self.assertRaises(AssertionError):
+                check_road_types([*features[:-1], {'properties':invalid}])
+
     def test_display_precision_and_native_text(self):
         native = {'Corrected into dr. A':'4.87654321','Notes':'first_x000D_second','Missing':'NULL',
                   'Reference':'https://example.org/name.2014-05-29.9987667579'}
@@ -152,7 +164,7 @@ class AtlasTests(unittest.TestCase):
         release = json.loads((ROOT / 'dist/release.json').read_bytes())
         self.assertEqual(release['app_schema'], 2)
         self.assertRegex(release['id'], r'^atlas-[a-f0-9]{16}$')
-        self.assertEqual(release['id'], 'atlas-65bdc839b78a31cf')
+        self.assertEqual(release['id'], 'atlas-eae038187ca1c8d6')
         self.assertEqual(len(release['files']), 433)
 
     def test_guide_markup_and_links(self):
