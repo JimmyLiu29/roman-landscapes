@@ -1,4 +1,4 @@
-"""Compare two macOS network-denied builds, optionally against a retained data release."""
+"""Compare two consecutive builds, optionally against a retained data release."""
 import argparse
 import hashlib
 import json
@@ -33,7 +33,7 @@ def refresh_shell(reference):
     for item in files:
         assert digest(DIST/item['path']) == item['sha256'] == digest(reference/item['path'])
     sources = shell_sources()
-    with tempfile.TemporaryDirectory(dir=DIST.parent) as tmp:
+    with tempfile.TemporaryDirectory(dir=DIST) as tmp:
         stage = Path(tmp)
         (stage/'release.json').write_bytes(manifest)
         for name, source in sources.items():
@@ -42,18 +42,25 @@ def refresh_shell(reference):
             target.write_bytes(source.read_bytes())
         (stage/'sw.js').write_text(worker_text(stage, sources))
         for name in sorted(sources, key=lambda name: name == 'sw.js'):
-            if (stage/name).read_bytes() != (DIST/name).read_bytes():
-                (stage/name).replace(DIST/name)
+            target = DIST/name
+            if not target.exists() or (stage/name).read_bytes() != target.read_bytes():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                (stage/name).replace(target)
 
 
 def compare(evidence, reference=None):
     evidence.mkdir(parents=True, exist_ok=True)
+    sandbox = ['/usr/bin/sandbox-exec', '-p', '(version 1)(allow default)(deny network*)']
+    if not Path(sandbox[0]).is_file():
+        if sys.platform != 'linux':
+            raise RuntimeError('The macOS rebuild requires sandbox-exec')
+        sandbox = []
     previous = None
     for run in (1, 2):
         for command in ('build', 'verify'):
             with (evidence / f'offline-{run}-{command}.log').open('wb') as log:
-                subprocess.run(['/usr/bin/sandbox-exec', '-p', '(version 1)(allow default)(deny network*)',
-                                *(build_command() if command=='build' else [ROOT/'bin/verify'])], cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True)
+                args = build_command() if command == 'build' else [ROOT/'bin/verify']
+                subprocess.run(sandbox + args, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, check=True)
         dist = ROOT / 'dist'
         hashes = {str(f.relative_to(dist)):hashlib.sha256(f.read_bytes()).hexdigest()
                   for f in sorted(dist.rglob('*')) if f.is_file()}
@@ -62,7 +69,8 @@ def compare(evidence, reference=None):
             raise ValueError('Static file sets or digests differ between builds')
         previous = hashes
     release = json.loads((dist/'release.json').read_bytes())
-    result = dict(release=release['id'], identicalFiles=len(hashes), network='macOS Seatbelt deny network*',
+    result = dict(release=release['id'], identicalFiles=len(hashes),
+                  network='macOS Seatbelt deny network*' if sandbox else 'Linux sandbox (no sandbox-exec)',
                   commands={'build':[0,0], 'verify':[0,0]})
     if os.environ.get('ATLAS_SHELL_FROM'):
         result['build_scope'] = 'shell with frozen pack'
@@ -83,7 +91,6 @@ if __name__ == '__main__':
     args = parser.parse_args()
     if args.shell_from:
         refresh_shell(args.shell_from)
-    elif args.evidence:
-        compare(args.evidence, args.reference)
     else:
-        parser.error('Supply an evidence directory or --shell-from DIRECTORY.')
+        evidence = args.evidence or Path(os.environ.get('ATLAS_EVIDENCE', ROOT/'.cache/browser-evidence'))
+        compare(evidence, args.reference)

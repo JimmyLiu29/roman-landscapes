@@ -1,5 +1,6 @@
 """Bounded acquisition, deterministic physical-map build and local static serving."""
 from pathlib import Path
+import base64
 import hashlib
 import io
 import json
@@ -169,7 +170,12 @@ def worker_text(directory, sources):
     hashes = [digest(sources['sw.js'] if name == 'sw.js' else directory / name) for name in names]
     version = hashlib.sha256(''.join(hashes).encode()).hexdigest()[:16]
     cached = ['/' + name for name in names if name not in ('sw.js', '_headers')]
-    return sources['sw.js'].read_text().replace('__SHELL_VERSION__', version).replace('__SHELL_FILES__', json.dumps(cached))
+    integrity = {('/' if name == 'index.html' else '/' + name):
+                 'sha256-' + base64.b64encode(bytes.fromhex(value)).decode('ascii')
+                 for name, value in zip(names, hashes) if '/' + name in cached}
+    return (sources['sw.js'].read_text().replace('__SHELL_VERSION__', version)
+            .replace('__SHELL_FILES__', json.dumps(cached))
+            .replace('__SHELL_INTEGRITY__', json.dumps(integrity, sort_keys=True)))
 
 
 def build():

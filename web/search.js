@@ -11,7 +11,7 @@ export function searchIndex(records,archives=[]) {
   const primary=new Set(['hanson_settlement','history_person','history_event','pleiades_place','orbis_place']);
   const evidence=new Set(['economy_mine','economy_shipwreck','economy_raad_assemblage','economy_press_group']);
   const weight=r=>primary.has(r.render_kind)?0:evidence.has(r.render_kind)?1:2;
-  const exact = new Map(), words = new Map();
+  const exact = new Map(), words = new Map(), bySource = new Map();
   const compare = new Intl.Collator('en', {sensitivity:'base'}).compare;
   const sorted = [...records].sort((a,b) => compare(a.label,b.label) || a.id.localeCompare(b.id,'en'));
   const sortRank = new Map(sorted.map((record, i) => [record, i]));
@@ -22,6 +22,7 @@ export function searchIndex(records,archives=[]) {
   }
   for (const r of records) {
     const label = normalize(r.label);
+    add(bySource,r.source,r);
     const aliases = (r.aliases || []).map(normalize);
     words.set(r,{label, aliases, id:normalize(r.id), terms:normalize([r.meta || '',r.search_terms || ''].join(' '))});
     add(exact,label,r);
@@ -34,7 +35,7 @@ export function searchIndex(records,archives=[]) {
     const {label,aliases,id,terms} = words.get(record);
     if (id===query) return 1;
     if (label===query) return 2;
-    if (aliases.includes(query) || id===query) return 2;
+    if (aliases.includes(query)) return 2;
     if (record.render_kind==='history_person' && label.split(/[^\p{L}\p{N}]+/u).includes(query)) return 2.5;
     if (label.startsWith(query)) return 3;
     if (aliases.some(a=>a.startsWith(query))) return 4;
@@ -76,8 +77,8 @@ export function searchIndex(records,archives=[]) {
     }
     yield* direct.sort(order);
     const other=[];
-    for (const record of records) {
-      if (candidates.has(record) || (source && record.source!==source)) continue;
+    for (const record of source ? bySource.get(source) || [] : records) {
+      if (candidates.has(record)) continue;
       const tier=q ? rank(record,q,tokens) : 1;
       if (tier) other.push({record,tier,archive});
     }

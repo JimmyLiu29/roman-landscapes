@@ -48,11 +48,37 @@ async function follow(page,selector) {
   return id;
 }
 
+export async function guidePage(guide, response) {
+  assert.equal(response.status(),200);
+  assert.equal(new URL(guide.url()).pathname,'/guide.html');
+  assert.equal(await guide.locator('script').count(),0);
+  assert.equal(await guide.locator('body.methods.guide-page h3').count(),5);
+  const chapters=guide.locator('nav[aria-label="Contents"] a[href^="#"]');
+  assert.equal(await chapters.count(),5);
+  for (const link of await chapters.all()) {
+    const hash=await link.getAttribute('href');
+    await link.click();
+    assert.equal(new URL(guide.url()).hash,hash);
+    assert(await guide.locator('h3'+hash).evaluate(h=>h===document.activeElement && h.getBoundingClientRect().top<innerHeight));
+  }
+  assert.equal(await guide.locator('a[target]').count(),0);
+  assert.equal(await guide.locator('a[href^="/#record="]').count(),8);
+  assert.equal(await guide.locator('a[href="/#record=shipwrecks%3Awreck%3A69"]').count(),1);
+  assert.equal(await guide.locator('a[href^="/#"]').count(),14);
+  for (const id of ['main-roads','maritime-shipwrecks','production-sites']) {
+    assert.equal(await guide.locator('a[href="/#tour='+id+'"]').count(),1);
+  }
+  for (const id of ['karanis','quarries','water']) {
+    assert.equal(await guide.locator('a[href="/#archive=oxford-'+id+'"]').count(),1);
+  }
+}
+
 export async function checkGuide(page) {
   const guide=await page.context().newPage();
   try {
     const response=await guide.goto(new URL('/methods.html',page.url()).href);
     assert.equal(response.status(),200);
+    assert.equal(await guide.locator('script').count(),0);
     for (const [key,count] of [['about',3],['guide',13]]) {
       const links=guide.locator('#'+key+' nav a');assert.equal(await links.count(),count);
       for (const link of await links.all()) {
@@ -61,7 +87,74 @@ export async function checkGuide(page) {
     }
     assert.equal(await guide.locator('#credits > li').count(),16);
     assert.equal(await guide.locator('#credits a:not([rel="noopener noreferrer"][target="_blank"])').count(),0);
+    assert.deepEqual(await guide.locator('nav').evaluateAll(links=>links.map(n=>n.getAttribute('aria-label'))),
+      ['Page sections','About chapters','Dataset guide chapters']);
+    const [userGuide]=await Promise.all([guide.waitForNavigation(),guide.locator('nav[aria-label="Page sections"] a[href="/guide.html"]').click()]);
+    await guidePage(guide,userGuide);
   } finally {await guide.close();}
+}
+
+export async function layout(page,width) {
+  const metrics=await page.evaluate(()=>{
+    const rect=sel=>document.querySelector(sel).getBoundingClientRect();
+    const [title,guide,about]=['.brand h1','#open-guide','#open-mission'].map(rect);
+    const aside=document.querySelector('aside'), brand=document.querySelector('.brand');
+    const links=[...document.querySelectorAll('.footer-links a')];
+    return {
+      width:innerWidth,overflow:Math.max(aside.scrollWidth-aside.clientWidth,brand.scrollWidth-brand.clientWidth,
+        document.documentElement.scrollWidth-document.documentElement.clientWidth),
+      singleRow:title.right<=guide.left && guide.right<=about.left && about.right<=innerWidth &&
+        Math.max(title.top,guide.top,about.top)<Math.min(title.bottom,guide.bottom,about.bottom),
+      touchHeight:Math.min(guide.height,about.height),footerBottom:links.at(-1).getBoundingClientRect().bottom,
+      footerRows:new Set(links.map(a=>a.getBoundingClientRect().top)).size,scrollTop:aside.scrollTop
+    };
+  });
+  assert.equal(metrics.width,width);
+  assert(metrics.singleRow && metrics.overflow<=0,JSON.stringify(metrics));
+  if (width===1280) {
+    assert(metrics.footerBottom<=800 && metrics.scrollTop===0 && metrics.footerRows===2,JSON.stringify(metrics));
+  } else assert(metrics.touchHeight>=44);
+  return metrics;
+}
+
+export async function checkPreset(page,id,fixture,webgl) {
+  const archive=id.startsWith('oxford-');
+  if (webgl) await ready(page,{keepMission:true});
+  else {
+    await page.locator('#workspace[open]').waitFor({timeout:90000});
+    assert.match(await page.locator('#map-error').innerText(),/WebGL2/);
+  }
+  assert(await page.locator('#mission-dialog').isHidden());
+  assert.equal(await page.evaluate(()=>localStorage.length),0);
+  if (archive || !webgl) {
+    const source=archive?id:{'main-roads':'itinere','maritime-shipwrecks':'oxford-shipwrecks','production-sites':'oxford-mines'}[id];
+    assert.equal(await page.locator('#search-source').inputValue(),source);
+    assert(await page.locator('#search-results button').first().isVisible());
+    if (archive) {
+      const total=fixture?'27':{'oxford-karanis':'17,053','oxford-quarries':'792','oxford-water':'622'}[source];
+      assert.equal(await page.locator('#search-status').innerText(),'Showing 1–25 of '+total+' records in source order');
+      assert.equal(new URL(page.url()).hash,'#archive='+id);
+    }
+    return source;
+  }
+  assert(await page.locator('#workspace').isHidden());
+  assert.equal(new URL(page.url()).hash,'');
+  const main=id==='main-roads', sea=id==='maritime-shipwrecks';
+  const layer=main?'roads':'economy';
+  assert(await page.locator('[data-layer='+layer+']').isChecked());
+  if (main) {
+    assert.equal(await page.locator('[data-tier=roads]').inputValue(),'all');
+    assert.equal(await page.locator('#road-type').inputValue(),'Main Road');
+    assert(await page.locator('.key-ferry').isHidden());
+  } else {
+    if (sea) assert(await page.locator('[data-layer=maritime]').isChecked());
+    assert.equal(await page.locator('#economy-category').inputValue(),sea?'Shipwrecks and cargo':'');
+    assert.equal(await page.locator('[data-group=economy] > span:visible').count(),sea?1:5);
+  }
+  const count=(await page.locator('[data-count='+layer+']').innerText()).trim();
+  assert.equal(count,main?(fixture?'(2)':'(5,698)'):sea?(fixture?'(1)':'(1,584)'):(fixture?'(5)':'(3,277)'));
+  await page.waitForFunction(async layer=>(await (await import('/storage.js')).readState('layers'))?.[layer]===true,layer);
+  return count;
 }
 
 export async function siteCases(page,{test,rows,edges,detail,fixture,release,shot}) {
@@ -491,6 +584,8 @@ export async function workspaceCases(page,{test,rows,fixture,shot,detail}) {
     assert(await panel.isHidden());
     for (const [width,height] of [[390,844],[320,640]]) {
       await page.setViewportSize({width,height});
+      await page.locator('.legend-drawer:not([open])').waitFor();
+      await page.locator('.maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show)').waitFor();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
       assert((await page.locator('#map').boundingBox()).height>=240);
       assert.equal(await page.locator('.legend-drawer').evaluate(n=>n.open),false);

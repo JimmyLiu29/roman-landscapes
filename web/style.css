@@ -41,6 +41,7 @@ ul { padding-left: 1.2em; }
 a { color: #265f65; }
 .map-panel { min-width: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; position: relative; }
 #map .maplibregl-ctrl-attrib { border-top:0; margin:0; }
+#map .maplibregl-ctrl-attrib a { text-decoration:underline; }
 #map { min-height: 0; background: #bed6d9; }
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 16px; border-top: 1px solid var(--line); padding: 12px 18px; background: var(--paper); }
 .legend-items { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 12px; font-size: 12px; }
@@ -154,6 +155,7 @@ aside button {padding:5px 7px}
 .offline-controls details {display:inline-block;padding:0;border:0;margin:0 0 0 4px;font-size:12px}
 .offline-controls details[open] {display:block}
 .footer-links {border-top:1px solid var(--line);padding-top:6px;font-size:12px}
+.footer-links a {display:inline-block;min-height:24px;line-height:24px}
 .status,#map-error,#package-description,#search-status {overflow-wrap:anywhere}
 .city-labels {position:absolute;inset:0;overflow:hidden;pointer-events:none}
 .city-labels span {position:absolute;top:0;left:0;white-space:nowrap;color:#202e2c;font:600 13px/1.1 Georgia,serif;text-shadow:-1px -1px 1px #fff,1px 1px 1px #fff,-1px 1px 1px #fff,1px -1px 1px #fff,0 0 4px white}
@@ -183,6 +185,8 @@ aside button {padding:5px 7px}
 .record-reading dt {font-size:12px;color:#314940}.record-reading dd {margin:0 0 8px}
 .record-reading small {color:#394c46}
 .record-reading details {padding:7px 0;margin:0}
+.date-rank {display:inline-block;border:1px solid #a6b5af;padding:0 5px;border-radius:4px;font-size:12px;color:var(--muted)}
+.citation-tokens button {max-width:100%;margin-right:5px;padding:4px 9px;border-radius:16px;overflow-wrap:anywhere}
 .record-reading .cell-note {display:inline;font-weight:400;color:#58605a}
 .record-reading footer {display:block;padding:8px 0;background:none}
 .record-reading footer p {margin:2px 0}
@@ -193,7 +197,21 @@ aside button {padding:5px 7px}
 .methods article nav a {display:block;margin:3px 0}
 .methods pre {white-space:pre-wrap}
 .methods section,.methods h3 {scroll-margin-top:14px}
+.guide-page article {padding-top:10px}
+.guide-page h2 {font-style:italic;color:var(--muted);font-size:20px}
+.guide-page h3 {font-size:1.45em;line-height:1.24;margin:1.6em 0 .75em}
+.guide-page h4 {font-size:1.1em;line-height:1.35;margin:1.4em 0 .45em}
+.guide-page p {margin:.5em 0 .9em}
+.guide-page li {margin:.45em 0}
+.guide-page table {border-collapse:collapse;width:100%;font:15px/1.5 system-ui,sans-serif}
+.guide-page :is(th,td) {padding:.6em;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+.guide-page th {background:#e8eee6}
+.guide-page td:first-child {width:32%;font-weight:600}
+.guide-page .guide-text a {text-underline-offset:3px;text-decoration-thickness:1px}
+.guide-page a:hover {color:#794321}
+.guide-page a[href^="/#"] {font:600 .88em/1.65 system-ui,sans-serif}
 @media(min-width:741px){
+  #archives .archive-anchor {min-height:24px}
   #search-launch {grid-template-columns:minmax(0,1fr);row-gap:3px;margin-top:6px}
   #search-launch button {justify-self:start;padding:3px 8px}
   #atlas-layers .layer-control {column-gap:6px}
@@ -210,8 +228,10 @@ aside button {padding:5px 7px}
 }
 
 .brand {display:flex;align-items:center;justify-content:space-between;gap:5px}
-.brand h1 {font-size:24px;white-space:nowrap}
-#open-mission {margin:0;padding:4px 7px;border-radius:20px;white-space:nowrap;font-size:11px;background:#e8eee6}
+.brand h1 {font-size:21.5px;white-space:nowrap}
+.brand-actions {display:flex;align-items:center;gap:4px;flex:none}
+.pill-link,#open-mission {display:inline-flex;align-items:center;margin:0;padding:4px 6px;border:1px solid #a6b5af;border-radius:20px;white-space:nowrap;font:600 11px/1.4 system-ui,sans-serif;text-decoration:none;background:#e8eee6;color:var(--ink)}
+.pill-link:hover,#open-mission:hover {background:#d4e4d9}
 .map-panel:has(.archive-workspace) {
   display:flex;flex-direction:column;align-items:stretch;gap:12px;
   min-height:0;height:auto;padding:12px 16px;overflow:auto;background:#edf1ec
@@ -227,13 +247,12 @@ aside button {padding:5px 7px}
 #mission-dialog :is(.mission-heading,h2,footer) {flex:none}
 #mission-copy {overflow:auto;overscroll-behavior:contain;min-height:0}
 @media (min-width:741px) {
-  #open-mission span {display:none}
   aside:has([open] #road-type:not([hidden])) section {padding-block:4px}
   aside:has([open] #road-type:not([hidden])) #atlas-layers .layer-control {min-height:22px}
   aside:has([open] #road-type:not([hidden])) #archives button {padding-block:1px}
   aside:has([open] #road-type:not([hidden])) .layer-control select {min-height:26px;padding-block:2px}
 }
-@media (max-width:350px) {#open-mission span {display:none}}
+#open-mission span {display:none}
 .mission-heading {display:flex;align-items:center;justify-content:space-between;gap:10px}
 .mission-heading p {margin:0;color:#50645d;font:650 11px/1.4 system-ui;letter-spacing:.09em;text-transform:uppercase}
 .mission-heading button {margin:0}
@@ -244,8 +263,15 @@ aside button {padding:5px 7px}
 #mission-copy li {margin:3px 0}
 #mission-dialog footer {padding:8px 0 0;background:transparent;font-size:13px}
 #mission-dialog footer button {margin:0}
+#mission-guide-link {display:block;font-weight:700;margin-bottom:3px}
 @media (max-width:740px) {
-  #mission-dialog {width:96vw;padding:12px 14px}
+  .pill-link,#open-mission {min-height:44px;padding-inline:8px;font-size:12px}
+  .brand h1 {font-size:clamp(20px,6.1vw,24px)}
+  .guide-page main {padding:18px 16px 50px}
+  .guide-page article nav a {padding:5px 0}
+  #mission-dialog {width:96vw;max-height:calc(100dvh - 16px);padding:10px 12px}
   #mission-copy {font-size:14px;line-height:1.3}
-  #mission-dialog footer {gap:6px}
+  #mission-dialog footer {gap:5px;font-size:12px}
+  #mission-dialog footer nav {display:contents}
+  #mission-guide-link {margin:0}
 }

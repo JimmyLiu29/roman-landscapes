@@ -2,6 +2,8 @@
   Cache-Control: public, max-age=0, must-revalidate, no-transform
 /index.html
   Cache-Control: public, max-age=0, must-revalidate, no-transform
+/guide.html
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
 /methods.html
   Cache-Control: public, max-age=0, must-revalidate, no-transform
 /release.json

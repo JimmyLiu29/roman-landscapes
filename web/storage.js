@@ -98,13 +98,32 @@ function storageFailure(cause) {
   return cause;
 }
 
-export async function localFile(release, file) {
+async function storedFile(release, file) {
   try {
     const directory = await (await packageRoot()).getDirectoryHandle(release.storageDirectory);
     return await (await directory.getFileHandle(file.sha256)).getFile();
   } catch (cause) {
     throw storageFailure(cause);
   }
+}
+
+// Keep the verified snapshot, never a bare "verified" flag followed by a new read.
+const snapshots = new Map();
+export async function localFile(release, file) {
+  const key = [release.storageDirectory, file.path, file.sha256].join(':');
+  if (!snapshots.has(key)) {
+    const read = (async () => {
+      const stored = await storedFile(release, file);
+      const snapshot = new File([await stored.arrayBuffer()], file.sha256);
+      if (snapshot.size !== file.bytes || await fileHash(snapshot) !== file.sha256) {
+        throw new Error('Saved map checksum mismatch. Repair offline maps before use.');
+      }
+      return snapshot;
+    })();
+    snapshots.set(key, read);
+    read.catch(() => snapshots.delete(key));
+  }
+  return snapshots.get(key);
 }
 
 export async function storedContentStatus() {
@@ -122,11 +141,32 @@ export async function activeRelease(verifyHashes = false) {
     throw new Error('Invalid saved map directory. Remove the saved maps and download them again.');
   }
   for (const file of active.files) {
-    const stored = await localFile(active, file);
+    // Explicit verification must recheck disk even when a snapshot was used earlier.
+    const stored = await storedFile(active, file);
     if (stored.size !== file.bytes) throw new Error('Saved content is incomplete. Remove the maps and download them again.');
     if (verifyHashes && await fileHash(stored).catch(cause => { throw storageFailure(cause); }) !== file.sha256) throw new Error('Saved map checksum mismatch. Remove and download the maps again.');
   }
   return active;
+}
+
+function checkSources(data, release) {
+  const expected = new Set([...release.datasets.map(d=>d.id),
+    'natural-earth-land', 'natural-earth-rivers', 'natural-earth-lakes', 'natural-earth-relief']);
+  if (!Array.isArray(data?.sources) || !data.sources.length || data.sources.length !== expected.size ||
+      data.sources.some(s => !expected.delete(s?.id) ||
+        !['citation','terms','terms_url','landing_url'].every(k => typeof s[k] === 'string' && s[k].trim()) ||
+        !Array.isArray(s.limitations) || !s.limitations.length)) {
+    throw new Error('Invalid source inventory.');
+  }
+}
+
+function checkFeatures(data, required) {
+  if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features) ||
+      (required && !data.features.length) ||
+      data.features.some(f => f?.type !== 'Feature' || !Array.isArray(f.geometry?.coordinates) ||
+        !f.geometry.coordinates.length)) {
+    throw new Error('Invalid map geometry.');
+  }
 }
 
 async function verifyContents(release, directory, signal, progress) {
@@ -136,19 +176,40 @@ async function verifyContents(release, directory, signal, progress) {
   const members=new Map();
   for (const entry of [...release.files].sort((a,b)=>a.path.localeCompare(b.path))) {
     progress?.({verifying:++checked, count:release.files.length});
-    if (!entry.path.endsWith('.gz')) continue;
     signal?.throwIfAborted();
     const name = entry.path.slice(prefix.length);
     const file = await (await directory.getFileHandle(entry.sha256)).getFile();
-    const response = new Response(file.stream().pipeThrough(new DecompressionStream('gzip')));
     try {
+      if (!file.size || file.size !== entry.bytes) throw new Error('Incomplete file.');
+      if (name === 'sources.json') {
+        checkSources(await new Response(file).json(), release);
+        continue;
+      }
+      if (name.endsWith('.geojson')) {
+        checkFeatures(await new Response(file).json(), true);
+        continue;
+      }
+      if (name === 'relief.pmtiles') {
+        const header = new Uint8Array(await file.slice(0, 127).arrayBuffer());
+        const view = new DataView(header.buffer);
+        if (header.length < 127 || new TextDecoder().decode(header.slice(0, 7)) !== 'PMTiles' ||
+            header[7] !== 3 || !view.getBigUint64(72, true) || !view.getBigUint64(64, true) ||
+            view.getBigUint64(56, true) + view.getBigUint64(64, true) > BigInt(file.size)) {
+          throw new Error('Invalid or empty relief archive.');
+        }
+        continue;
+      }
+      if (!name.endsWith('.gz')) throw new Error('Unknown map file.');
+      const response = new Response(file.stream().pipeThrough(new DecompressionStream('gzip')));
       if (!name.endsWith('.json.gz') && !name.endsWith('.geojson.gz')) {
         await response.arrayBuffer();
         continue;
       }
       const data = await response.json();
-      if (name==='catalog.json.gz') {
-        if (data.schema!==2 || !Array.isArray(data.records)) throw new Error('Invalid catalog schema.');
+      if (name.endsWith('.geojson.gz')) checkFeatures(data, false);
+      else if (name === 'relations.json.gz' && !Array.isArray(data)) throw new Error('Invalid relations.');
+      else if (name==='catalog.json.gz') {
+        if (data.schema!==2 || !Array.isArray(data.records) || !data.records.length) throw new Error('Invalid catalog schema.');
         const ids=new Set();
         for (const r of data.records) {
           if (!names.has(r.detail) || !r.detail.startsWith('details-'+r.source+'-') || ids.has(r.id)) throw new Error('Missing detail shard or duplicate ID.');
@@ -163,6 +224,7 @@ async function verifyContents(release, directory, signal, progress) {
         members.delete(name);
       }
     } catch (cause) {
+      if (!name.endsWith('.gz')) throw new Error('Invalid map package content: ' + name + '. Existing offline content has been kept.', {cause});
       throw new Error('Invalid compressed package content or missing detail shard: ' + name, {cause});
     }
   }
@@ -259,6 +321,7 @@ export async function downloadRelease(manifest, progress, signal) {
       signal?.throwIfAborted();
       await writeStates({ active, completed: [name], transfer: null });
       committed = true;
+      snapshots.clear();
       broadcast({active: active.id, directory: name});
       // An interrupted cleanup is retried under the lock at the next startup.
       await prune(root, name).catch(() => {});
@@ -274,6 +337,7 @@ export async function downloadRelease(manifest, progress, signal) {
 export async function removeDownloads() {
   return locked(async () => {
     await writeStates({ active: null, completed: [], transfer: null });
+    snapshots.clear();
     const root = await packageRoot();
     for await (const [name] of root.entries()) await root.removeEntry(name, { recursive: true });
     broadcast('removed');

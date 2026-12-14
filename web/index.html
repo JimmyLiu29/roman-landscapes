@@ -13,10 +13,10 @@
   <main>
     <aside aria-label="Atlas controls">
       <header>
-        <div class="brand"><h1>Roman Landscapes</h1><button type="button" id="open-mission" aria-haspopup="dialog" aria-label="Mission &amp; About"><span>Mission &amp; </span>About</button></div>
+        <div class="brand"><h1>Roman Landscapes</h1><div class="brand-actions"><a id="open-guide" class="pill-link" href="/guide.html" aria-label="How to Use Guide">Guide</a><button type="button" id="open-mission" aria-haspopup="dialog" aria-label="Mission &amp; About"><span>Mission &amp; </span>About</button></div></div>
         <form id="search-launch"><label for="query-launch">Search the atlas</label>
           <input id="query-launch" type="search" placeholder="Place, person or source ID">
-          <button type="submit">Search &amp; archives</button></form>
+          <button type="submit" disabled>Search &amp; archives</button></form>
       </header>
       <section class="base-controls" aria-label="Map view">
         <fieldset><legend>Base map</legend><label><input name="mode" type="radio" value="simple">Simple</label>
@@ -34,10 +34,10 @@
         <button id="cancel" hidden>Cancel download</button><button id="remove" hidden>Remove saved maps</button>
         <progress id="progress" value="0" max="1" hidden aria-label="Download progress"></progress>
         <details><summary>Offline status</summary><p id="package-description"></p></details>
-        <p class="status" id="storage-status" role="status"></p>
+        <p class="status" id="storage-status" role="status">Preparing offline access…</p>
         <button id="install" hidden>Install atlas</button><button id="update-app" hidden>Reload updated atlas</button>
       </section>
-      <nav class="footer-links" aria-label="Atlas reading"><a href="/methods.html#guide">Dataset Guide</a> · <a href="/methods.html#about">About</a><br>
+      <nav class="footer-links" aria-label="Atlas reading"><a href="/guide.html">How to Use</a> · <a href="/methods.html#guide">Dataset Guide</a> · <a href="/methods.html#about">About</a><br>
         <a href="/methods.html#sources">Methods, Sources &amp; Disclaimers ↗</a></nav>
     </aside>
     <section class="map-panel" aria-label="Regional map">
@@ -69,7 +69,8 @@
 </ul>
 <p><strong>Project Attribution.</strong> Created by <strong>Jimmy Liu</strong>, with academic and technical guidance from <strong>Fang, Xinjie</strong> and <strong>Classical Cat Digital Humanities Lab</strong>.</p></div>
   <footer><form method="dialog"><button class="primary" autofocus>Explore the Atlas</button></form>
-    <nav aria-label="Further reading"><a href="/methods.html#sources">Methods, Sources &amp; Disclaimers</a> · <a href="/methods.html#guide">Dataset Guide</a></nav></footer>
+    <nav aria-label="Further reading"><a id="mission-guide-link" href="/guide.html">How to Use &amp; Sample Tours</a>
+      <a href="/methods.html#sources">Methods, Sources &amp; Disclaimers</a> · <a href="/methods.html#guide">Dataset Guide</a></nav></footer>
 </dialog>
 <dialog id="workspace" aria-label="Search and record workspace">
   <div class="workspace-bar">

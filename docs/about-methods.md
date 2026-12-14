@@ -14,6 +14,12 @@
 
 Look at the source, date bounds and position basis for each record. A documented collection location can anchor an archive even when the transactions themselves have no coordinates. Modeled sea lanes describe possible connections. The archaeological and written evidence retains its own units and level of certainty.
 
+An area estimate depends on what the survey counted. In Hanson’s workbook, Roma has one estimate of 1,783 hectares for the Fourteen Augustan regions, two civic status rows and 236 monument entries. A city may have many monuments and at most one area estimate in this catalog. The designations and structures on Roma’s card have no dates of their own.
+
 ### Sources and methods
 
 Cross-source links require a source identifier or documented correspondence. Native fields, bibliography and statement references can be inspected in the detail panel. Each offline release identifies its data by content digest so the complete map and documentation can be read without a connection.
+
+Roman Landscapes v0.3.1 brings together 75,223 records from 16 sources. These include 23,385 economic evidence records and 324 historical events. Of 1,208 people, 414 have activity or event links and 944 have biographical links. The groups share 150 people, leaving 794 with biographical links only. Historical associations reach 383 towns. The offline data package occupies 57,101,293 bytes (54.5 MiB / 57.10 MB).
+
+Project conceptualization, architectural guidance, and technical mentorship were provided by Classical Cat Academy.

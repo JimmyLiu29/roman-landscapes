@@ -184,10 +184,10 @@ def reading_record(r, d):
     short = key.split(':')[-1]
     context = []
     if kind.startswith('history_'):
-        dates = d['dates']
-        birth = next((item['display'] for item in dates if item['key']=='P569'), None)
-        death = next((item['display'] for item in dates if item['key']=='P570'), None)
-        date_text = ' – '.join(v for v in (birth, death) if v) or (dates[0]['display'] if dates else '')
+        date_text = r['meta']
+        if not date_text and d.get('office_dates'):
+            date_text = 'Office: ' + next((item['display'] for item in d['office_dates']
+                                          if item['year'] is not None), 'Unknown date')
         context = [date_text, summary.get('Description'), short]
     elif kind == 'pleiades_place':
         context = [d['reading'].get('description'),key]

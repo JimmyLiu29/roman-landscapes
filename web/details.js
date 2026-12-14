@@ -71,24 +71,83 @@ function reference(root,c,select) {
   }
   root.append(p);
 }
-function renderDates(root, dates=[], labels={}) {
+function renderDates(root, dates=[], labels={}, claims) {
   if (!dates.length) return;
   root.append(element('h4','Dates'));
-  for (const d of dates) root.append(fields({[d.label]:d.sentinel==='spreadsheet_date_coercion' ? d.raw : d.display, Calendar:d.calendar, Basis:d.basis,
-    Sentinel:d.sentinel, Qualifiers:d.qualifiers?.map(q => named(q.property,labels)+' · '+(q.snaks || []).map(s=>formatSnak(s,labels)).join(', ')).join('; ')},
-    k=>k===d.label && d.sentinel==='spreadsheet_date_coercion' ? 'anomalous Excel serial in source' : null));
+  for (const d of dates) {
+    const claim=claims?.[d.key]?.find(s=>s.id===d.statement_id);
+    const reading=fields({[d.label]:d.sentinel==='spreadsheet_date_coercion' ? d.raw : d.display,
+      Calendar:d.calendar, Basis:d.basis, Sentinel:d.sentinel,
+      Qualifiers:d.qualifiers?.map(q => named(q.property,labels)+' · '+(q.snaks || []).map(s=>formatSnak(s,labels)).join(', ')).join('; ')},
+      k=>k===d.label && d.sentinel==='spreadsheet_date_coercion' ? 'anomalous Excel serial in source' : null);
+    if (claim) {
+      const rank=element('span',claim.rank+' rank');
+      rank.className='date-rank';
+      reading.querySelector('dd').append(' ',rank);
+    }
+    root.append(reading);
+  }
 }
 
+function officeDates(root,d) {
+  if (!d.office_dates?.length) return;
+  root.append(element('h4','Office dates'),
+    element('p','These dates qualify positions held. They do not date a birth, death or town visit.'));
+  const claims=new Map(d.native.claims.P39.map(s=>[s.id,s]));
+  const precision={9:'year',10:'month',11:'day'};
+  const list=element('div');
+  paged(list,d.office_dates,date=>{
+    const claim=claims.get(date.statement_id);
+    return fields({[date.label+' ('+date.key+')']:date.display,
+      'Position held (P39)':formatSnak(claim.mainsnak,d.statement_labels),
+      'Office statement':claim.id, Rank:claim.rank,
+      Precision:precision[date.precision] || date.precision || 'Unknown',
+      Calendar:date.calendar || 'Unknown',
+      References:claim.references?.length || 'No source reference recorded'});
+  });
+  root.append(list);
+}
+
+const pagers=new WeakMap();
 function paged(block,rows,render) {
   let shown=0;
   const more=button('Show 25 more',append);
+  block.append(more);
   function append() {
-    more.remove();
-    for (const row of rows.slice(shown,shown+25)) block.append(render(row));
-    shown+=25;
-    if (shown<rows.length) block.append(more);
+    for (const row of rows.slice(shown,shown+25)) more.before(render(row));
+    shown=Math.min(rows.length,shown+25);
+    if (rows.length>25) block.dataset.shown=String(shown);
+    if (shown===rows.length) more.remove();
   }
+  if (rows.length>25) pagers.set(block,append);
   append();
+}
+
+// The same record renders in stable source order. Restore parents before
+// their nested lists, then resolve disclosure and button positions.
+export function readingSnapshot(root) {
+  const sections=[...root.querySelectorAll('details')];
+  return {
+    limits:[...root.querySelectorAll('[data-shown]')].map(block=>Number(block.dataset.shown)),
+    open:sections.flatMap((block,i)=>block.open?[i]:[]),
+    trigger:[...root.querySelectorAll('button')].indexOf(document.activeElement)
+  };
+}
+
+export function restoreReading(root,snapshot) {
+  snapshot.limits.forEach((limit,i)=>{
+    const block=root.querySelectorAll('[data-shown]')[i];
+    const append=pagers.get(block);
+    if (append) for (let n=Number(block.dataset.shown); n<limit; n+=25) append();
+  });
+  const sections=root.querySelectorAll('details');
+  for (const i of snapshot.open) {
+    const block=sections[i];
+    if (!block) continue;
+    block.open=true;
+    if (block.classList.contains('original-source')) block.ontoggle();
+  }
+  return root.querySelectorAll('button')[snapshot.trigger];
 }
 function tableRows(root, tables={}) {
   for (const [title,rows] of Object.entries(tables)) {
@@ -160,11 +219,13 @@ function historical(root,d,select,labelOf,associations) {
   });
   if (d.dated_supporting_events?.length) {
     root.append(element('h4','Supporting dating events'));
-    paged(root,d.dated_supporting_events,item=>{
+    const events=element('div');
+    root.append(events);
+    paged(events,d.dated_supporting_events,item=>{
       const section=disclosure(item.event_label+' · '+item.event_qid);
       section.append(fields({Event:item.event_label,Entity:item.event_qid,Revision:item.event_revision,Role:item.role}));
       if (item.event_record_id) section.append(button('Open event',()=>select(item.event_record_id)));
-      renderDates(section,item.dates,d.statement_labels);
+      renderDates(section,item.dates,d.statement_labels,item.date_statements);
       statement(section,item.association_statement,d.statement_labels);
       for (const [property,statements] of Object.entries(item.date_statements)) {
         for (const stmt of statements) statement(section,{Entity:item.event_qid,Revision:item.event_revision,Property:property,Statement:stmt},d.statement_labels);
@@ -187,40 +248,46 @@ function renderRelations(root,neighbors,select) {
   for (const [title,edges] of grouped) {
     const items=[...Map.groupBy(edges,item=>JSON.stringify([item.other.id,item.role])).values()];
     const group=disclosure(title+' ('+items.length+(items.length===1 ? ' link)' : ' links)'));
-    let offset=0;
-    const more=button('Show 25 more',append);
-    function append() {
-      more.remove();
-      for (const statements of items.slice(offset,offset+25)) {
-        const {other,basis,role}=statements[0];
-        const link=button(role+' · '+other.label,()=>select(other.id));
-        link.dataset.related=other.id; group.append(link);
-        const bases=[...new Set(statements.map(s=>s.basis))];
-        if (bases.length===1) group.append(element('small',basis));
-        else {
-          const evidence=disclosure('('+bases.length+' source statements)');
-          evidence.append(...bases.map(text=>element('p',text)));group.append(evidence);
-        }
+    paged(group,items,statements=>{
+      const row=document.createDocumentFragment();
+      const {other,role}=statements[0];
+      const link=button(role+' · '+other.label,()=>select(other.id));
+      link.dataset.related=other.id; row.append(link);
+      const bases=[...new Set(statements.map(s=>s.basis))];
+      if (bases.length===1) row.append(element('small',bases[0]));
+      else {
+        const evidence=disclosure('('+bases.length+' source statements)');
+        evidence.append(...bases.map(text=>element('p',text)));row.append(evidence);
       }
-      offset+=25;
-      if (offset<items.length) group.append(more);
-    }
-    append(); root.append(group);
+      return row;
+    });
+    root.append(group);
   }
 }
 export function renderDetail(record,d,neighbors,select,focusRow,sourcesById,browse,archives,labelOf,associations) {
   const root=element('section');
   root.className='record-reading';
-  root.append(element('h3',record.label.replace(/\s+/g,' ').trim()),element('small',record.kind+' · '+record.id));
+  const title=element('h3',record.label.replace(/\s+/g,' ').trim());
+  title.tabIndex=-1;
+  root.append(title,element('small',record.kind+' · '+record.id));
   const primary=element('div'), related=element('div');
   primary.className='record-primary'; related.className='record-related';
   root.append(primary,related);
+  if (d.render_kind==='economy_shipwreck') {
+    const row=d.normalized_fields || d.native;
+    primary.append(fields({'Wreck ID':row['Wreck ID'],'Site ID (locid)':row.locid}));
+    const notes=element('div');
+    notes.className='record-notes';
+    for (const note of d.notes || []) notes.append(element('p',note));
+    if (notes.childElementCount) primary.append(notes);
+  }
   if (d.summary) primary.append(fields(d.summary,(k,v)=>annotation(d,k,v)));
   if (d.render_kind==='economy_karanis_transaction') {
     renderDates(primary,d.dates?.filter(item=>item.key==='transyear'));
-  } else if (d.render_kind.startsWith('history_') || d.render_kind==='economy_press_group' ||
+  } else if (d.render_kind.startsWith('history_') || d.render_kind.startsWith('economy_') ||
       (!d.summary && !['hanson_settlement','itinere_road'].includes(d.render_kind))) {
-    renderDates(primary,d.dates,d.statement_labels);
+    renderDates(primary,d.dates,d.statement_labels,d.native.claims);
+    officeDates(primary,d);
   }
   switch (d.render_kind) {
   case 'hanson_settlement': {
@@ -257,19 +324,40 @@ export function renderDetail(record,d,neighbors,select,focusRow,sourcesById,brow
     break;
   }
   case 'itinere_bibliography': {
+    if (focusRow) primary.append(fields({'Segment citation':focusRow}));
     const filter=element('input'); filter.type='search'; filter.placeholder='Search bibliography'; filter.setAttribute('aria-label','Search bibliography');
     const list=element('div');
     function show() {
       const q=normalize(filter.value || '');
       list.replaceChildren();
+      delete list.dataset.shown;
       const matches=d.entries.filter(entry=>normalize(Object.values(entry).join(' ')).includes(q));
-      if (!matches.length) list.append(element('p','No matching entry in the source bibliography.'));
+      if (!matches.length) {
+        const notice=element('p','No exact match. Edit the search text or browse the complete source bibliography.');
+        notice.setAttribute('role','status');
+        list.append(notice,button('Show all '+d.entries.length+' bibliography entries',()=>{
+          filter.value=''; show(); filter.focus();
+        }));
+        return;
+      }
       paged(list,matches,entry=>{
         const block=disclosure(entry.title||entry.key); block.dataset.citation=entry.key;
         block.append(fields(entry)); return block;
       });
     }
-    filter.value=focusRow || ''; filter.oninput=show; show(); primary.append(filter,list);
+    filter.value=focusRow || ''; filter.oninput=show; show();
+    primary.append(filter);
+    if (focusRow) {
+      const tokens=element('div');
+      tokens.className='citation-tokens';
+      for (const token of new Set(focusRow.split(/\s*;\s*/).filter(Boolean))) {
+        const chip=button(token,()=>{filter.value=token; show(); filter.focus(); filter.select();});
+        chip.setAttribute('aria-label','Edit citation search for '+token);
+        tokens.append(chip);
+      }
+      primary.append(tokens);
+    }
+    primary.append(list);
     break;
   }
   case 'itinere_fields': {
@@ -353,7 +441,14 @@ export function renderDetail(record,d,neighbors,select,focusRow,sourcesById,brow
   renderRelations(related,neighbors,select);
   if (!related.children.length) related.remove();
   const position=Object.values(d.occurrences || {}).map(o=>o.position_basis.replaceAll('-',' '));
-  if (position.length) root.append(element('small','Position basis · '+[...new Set(position)].join(', ')));
+  if (d.render_kind==='economy_shipwreck') {
+    const warning=d.warnings?.find(w=>w.code==='shipwrecks_approximate_coords')?.message;
+    const basis=position.length ? [...new Set(position)].join(', ')+' · Approximate location. '+(warning || '') : 'Unlocated';
+    const notice=element('small','Position basis · '+basis);
+    notice.className='record-warnings';
+    root.append(notice);
+  } else if (position.length) root.append(element('small','Position basis · '+[...new Set(position)].join(', ')));
+  if (!position.length && d.geometry_note) primary.append(element('p',d.geometry_note));
   if (d.normalized_fields) root.append(element('small','Two shifted workbook columns have been realigned in the reading view.'));
 
   const original=disclosure('Original source fields');

@@ -1,6 +1,6 @@
 ## Dataset Guide
 
-The v0.2.2 catalog contains 75,223 records from 16 active sources, including 23,385 economic evidence records and 324 historical events. Of 1,208 people, 414 have activity or event locations and 944 have biographical locations. The groups overlap by 150 people, leaving 794 with biographical locations only. The historical links reach 383 town nodes. The complete offline package occupies 56,932,637 bytes (54.3 MiB / 56.93 MB).
+The v0.3.1 catalog contains 75,223 records from 16 active sources, including 23,385 economic evidence records and 324 historical events. Of 1,208 people, 414 have activity or event locations and 944 have biographical locations. The groups overlap by 150 people, leaving 794 with biographical locations only. The historical links reach 383 town nodes. The complete offline package occupies 57,101,293 bytes (54.5 MiB / 57.10 MB).
 
 ### 1. Physical Geography Base Maps — *Natural Earth* (`10m` Physical Vectors & Shaded Relief)
 
@@ -35,7 +35,7 @@ The atlas integrates all **1,388 urban settlement records** from Hanson's databa
 
 #### Methodological & Technical Notes
 - **Urban Threshold**: Hanson's catalog focuses on settlements that functioned as urban centers between `100 BCE` and `300 CE`. It is not a census of every rural village (*vicus*), military fort (*castellum*), or private villa in the Roman Empire.
-- **Preservation of Raw Subtable Structure**: Some cities have multiple area estimates or multiple monument entries reflecting different construction phases or scholarly sources. These rows are preserved intact rather than artificially deduplicated. One monument row in the original workbook whose key does not match a city record is retained in an inspectable `hanson:unmatched` record so that zero source data is silently dropped.
+- **Preservation of the source tables.** Each of 885 cities has one area estimate. The remaining 503 have none. A city can have many monument entries. Roma has one area estimate for the Fourteen Augustan regions and 236 monument rows. One monument row has no matching city key and remains available in `hanson:unmatched`.
 
 ---
 
@@ -116,7 +116,7 @@ Read the earliest and latest proposed opening and closing dates separately. A ra
 
 #### What Is Included in the Atlas
 
-The 1,818 wreck records document vessels and cargo at sea. The atlas preserves the native wreck, Parker and Strauss identifiers. Wreck IDs link 887 amphora entries to wrecks, while location IDs link 2,544 site objects. Three objects without a secure match remain in a separate source note. Two shifted spreadsheet rows retain their original values alongside the normalized fields.
+The 1,818 wreck records document vessels and cargo at sea. The atlas preserves the native wreck, site (`locid`), Parker and Strauss identifiers. Wreck IDs link 887 amphora entries to wrecks. The site join `objloc = locid` identifies 2,544 site objects. To find records for a site, select Oxford Shipwrecks in search and enter the site ID. Three objects without a secure match remain in a separate source note. Two shifted spreadsheet rows retain their original values alongside the normalized fields.
 
 #### Reading the Evidence
 
@@ -193,6 +193,8 @@ The historical selection covers 509 BCE–565 CE, from the Roman Republic throug
 #### Reading the Evidence
 
 Activity or event associations locate 414 people, while birth, death or burial associations locate 944. The overlap is 150 people. A command relationship can associate a person with a town without establishing physical presence there. An event used to date a career may lie outside the mapped selection.
+
+The date summary favors preferred statements over normal ones and marks deprecated readings. The full date list retains the alternatives. **Office dates** come from qualifiers on a position held (`P39`). They can establish when someone held office even where the source gives no birth or death date.
 
 #### Scope of interpretation
 

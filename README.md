@@ -8,15 +8,17 @@ MIT covers original code and documentation. See [Third-party notices](THIRD-PART
 - **Academic & Technical Guidance**: Fang, Xinjie and Classical Cat Digital Humanities Lab
 - **Live Atlas**: https://romanlandscapes.org
 
-## Atlas v0.2.2
+## Atlas v0.3.1
 
-The v0.2.2 catalog contains 75,223 records from 16 active sources, including 23,385 economic evidence records and 324 historical events. Of 1,208 people, 414 have activity or event locations and 944 have biographical locations. The groups overlap by 150 people, leaving 794 with biographical locations only. The historical links reach 383 town nodes. The complete offline package occupies 56,932,637 bytes (54.3 MiB / 56.93 MB).
+Start with [How to Use the Atlas](docs/user-guide.md). Choose **Guide** in the atlas to open the offline guide and launch five sample tours.
+
+The v0.3.1 catalog contains 75,223 records from 16 active sources, including 23,385 economic evidence records and 324 historical events. Of 1,208 people, 414 have activity or event locations and 944 have biographical locations. The groups overlap by 150 people, leaving 794 with biographical locations only. The historical links reach 383 town nodes. The complete offline package occupies 57,101,293 bytes (54.5 MiB / 57.10 MB).
 
 - **Dual Physical Base Maps (Natural Earth `10m`)**:
   - *Simple Geography*: High-contrast land and sea contours across `17°W–55°E, 15°N–63°N`.
   - *Natural Geography*: 394 pre-rendered WebP shaded relief tiles (`z0–z6`, viewable to `z7`), 318 river features, and 230 lake features (with modern artificial canals and reservoirs excluded).
 - **Urban Settlements (Oxford Hanson Cities `v1.0`, 2016)**:
-  - `1,388` cities and towns of the Roman world (`100 BCE–300 CE`), joined with native subtables for walled/built-up areas (`885`), civic status (`2,201`), public monuments (`9,472`), and source bibliography (`47`).
+  - `1,388` cities and towns of the Roman world (`100 BCE–300 CE`), with `885` area estimates for as many cities, `2,201` civic status rows, `9,472` monument entries and `47` bibliography entries.
 - **Terrestrial Road Network (Itiner-e `v1.3`, 2025)**:
   - `14,769` road segments transformed from `EPSG:3395` to `EPSG:4326`, retaining source epistemic certainty categories (`Certain`: 1,040; `Conjectured`: 12,952; `Hypothetical`: 777), 2 temporary ferry connectors, native date bounds and uncertainty margins, field definitions, and 627 BibTeX references.
 - **Maritime & Ferry Network Model (Stanford ORBIS `v2`)**:
@@ -39,12 +41,12 @@ Use `bin/acquire` (default `--scope all`) to verify the full inventory. Direct s
 - `web/` — Vanilla HTML, CSS, and JavaScript ES module application source (with vendored MapLibre GL `6.14.0` and PMTiles `4.5.0`).
 - `scripts/` — Deterministic data acquisition, coordinate transformation, PMTiles generation, verification, and local static server scripts.
 - `data/source-manifest.json` & `data/vendor-lock.json` — Pinned upstream dataset versions, SHA-256 checksums, row accounting, and reuse notices.
-- `docs/` — Data contract (`data-model.md`), dataset guide (`datasets.md`), and local build/verification runbook (`runbook.md`).
+- `docs/` — User guide (`user-guide.md`), data contract (`data-model.md`), dataset guide (`datasets.md`), and local build/verification runbook (`runbook.md`).
 - `tests/` — Automated browser verification suites.
 
 ## Local Build & Verification
 
-The full build uses Python 3.13 in an isolated virtual environment (`.venv`) with dependencies pinned in `requirements.txt`:
+Use Python 3.12 or later in an isolated virtual environment (`.venv`) with the dependencies pinned in `requirements.txt`. The [runbook](docs/runbook.md) describes the Linux x86_64 reference build and offline upgrade test.
 
 ```sh
 python3 -m venv .venv

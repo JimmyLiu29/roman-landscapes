@@ -1,17 +1,40 @@
 """Render controlled Markdown: headings 2-4, paragraphs, lists, rules, tables,
-emphasis, strong emphasis, inline code and absolute HTTP(S) links.
+emphasis, strong emphasis, inline code and approved atlas or HTTP(S) links.
 """
 import argparse
 import gzip
 from html import escape
+from ipaddress import IPv4Address, IPv6Address
 import json
 from pathlib import Path
 import re
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / 'web/index.html'
+ATLAS_LINK = re.compile(r'/(?:#[A-Za-z0-9_%:=-]+|(?:guide|methods)\.html(?:#[A-Za-z0-9_-]+)?)')
 TOKEN = re.compile(r'`([^`]+)`|\*\*(.+?)\*\*|\*([^*]+)\*|\[([^\]]+)\]\(([^)]+)\)')
+
+
+def validate_external(url):
+    target = urlsplit(url)
+    # Reading port also rejects non-numeric ports and values above 65535.
+    if (target.scheme not in ('https', 'http') or not target.hostname
+            or target.username is not None or target.netloc.endswith(':') or target.port == 0
+            or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url)):
+        raise ValueError('Expected an atlas or absolute HTTP(S) link')
+    host = target.hostname
+    if target.netloc.startswith('['):
+        if not re.fullmatch(r'\[[0-9a-fA-F:.]+\](?::[0-9]+)?', target.netloc):
+            raise ValueError('Invalid bracketed host')
+        IPv6Address(host)
+        return
+    host = host.encode('idna').decode('ascii').removesuffix('.')
+    if len(host) > 253 or any(not re.fullmatch(r'[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?', label)
+                              for label in host.split('.')):
+        raise ValueError('Invalid hostname')
+    if host.split('.')[-1].isdigit():
+        IPv4Address(host)
 
 
 def inline(text):
@@ -21,10 +44,11 @@ def inline(text):
         parts.append(plain(text[pos:m.start()]))
         code, strong, em, label, url = m.groups()
         if url:
-            target = urlsplit(url)
-            if target.scheme not in ('https', 'http') or not target.hostname or any(c.isspace() for c in url):
-                raise ValueError('Expected an absolute HTTP(S) link')
-            parts.append(f'<a href="{escape(url, quote=True)}" target="_blank" rel="noopener noreferrer">{inline(label)}</a>')
+            attrs = ''
+            if not ATLAS_LINK.fullmatch(url):
+                validate_external(url)
+                attrs = ' target="_blank" rel="noopener noreferrer"'
+            parts.append(f'<a href="{escape(url, quote=True)}"{attrs}>{inline(label)}</a>')
         elif code is not None:
             parts.append('<code>'+escape(code)+'</code>')
         else:
@@ -100,11 +124,19 @@ def article(name, source):
     if not chapters or not body[0].startswith('<h2>'):
         raise ValueError('Missing guide headings')
     nav = ' '.join(f'<a href="#{anchor}">{title}</a>' for anchor,title in chapters)
-    return '\n'.join([f'<article id="{name}">', body[0], f'<nav aria-label="Chapters">{nav}</nav>',
+    if name == 'user-guide':
+        if len(chapters) != 5:
+            raise ValueError('Expected five user guide chapters')
+        nav = f'<nav aria-label="Contents">{nav} <a href="/methods.html">Methods &amp; Sources</a></nav>'
+    else:
+        label = 'About chapters' if name == 'about' else 'Dataset guide chapters'
+        nav = f'<nav aria-label="{label}">{nav}</nav>'
+    return '\n'.join([f'<article id="{name}">', body[0], nav,
                       '<div class="guide-text">', *body[1:], '</div>', '</article>'])
 
 
-DOCUMENTS = ('README.md','docs/datasets.md','docs/data-model.md','docs/runbook.md')
+DOCUMENTS = ('README.md','docs/datasets.md','docs/data-model.md','docs/runbook.md','docs/user-guide.md',
+             'docs/about-methods.md')
 NATURAL_NAMES = {'land':'Land','rivers':'Rivers and lake centerlines','lakes':'Lakes','relief':'Shaded relief'}
 
 
@@ -130,13 +162,20 @@ def outputs(directory):
         text = (ROOT/name).read_text()
         text, count = re.subn(r'[\d,]+ bytes \([\d.]+ MiB / [\d.]+ MB\)', amount, text)
         assert count == 1, name
+        assert 'v0.3.1' in text, name
         for n in counts:
             assert re.search(r'(?<![\d,])'+f'{n:,}'+r'(?![\d,])',text), (name,n)
         text = re.sub(r'Across [\d,]+ detail shards', f"Across {len({r['detail'] for r in records}):,} detail shards", text)
         text = re.sub(r'The [\d,]+ links include', f'The {len(edges):,} links include', text)
         files[name] = text
-    about = article('about', (ROOT/'docs/about-methods.md').read_text())
+    about = article('about', files['docs/about-methods.md'])
     guide = article('guide', files['docs/datasets.md'])
+    user_guide = article('user-guide', files['docs/user-guide.md'])
+    ids = {r['id'] for r in records}
+    targets = re.findall(r'href="/#record=([^"]+)"', user_guide)
+    assert len(set(targets)) == len(targets) == 8
+    for key in targets:
+        assert unquote(key) in ids, key
     sizes = {r['id']:r.get('accounting',{}) for r in sources}
     credits, limitations = [], []
     for source in sources:
@@ -155,13 +194,15 @@ def outputs(directory):
         notes = [*source.get('limitations', []), *(n['message'] for n in source.get('warnings', []))]
         if notes:
             limitations.append('<h3>'+escape(title)+'</h3><ul>'+''.join('<li>'+escape(n)+'</li>' for n in dict.fromkeys(notes))+'</ul>')
-    page = ['<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
+    head = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    page = [head,
             '<title>Methods and sources · Roman Landscapes</title><link rel="icon" href="/icon-192.png"><link rel="stylesheet" href="/style.css"></head><body class="methods">',
-            '<main><a href="/">← Back to Atlas</a><h1>Methods and sources</h1><nav aria-label="Contents">',
-            '<a href="#about">About</a> · <a href="#sources">Sources</a> · <a href="#disclaimers">Source limits</a> · <a href="#guide">Dataset Guide</a></nav>',
+            '<main><a href="/">← Back to Atlas</a><h1>Methods and sources</h1><nav aria-label="Page sections">',
+            '<a href="/guide.html">How to Use</a> · <a href="#about">About</a> · <a href="#sources">Sources</a> · <a href="#disclaimers">Source limits</a> · <a href="#guide">Dataset Guide</a></nav>',
             about, '<section id="sources"><h2>Sources and terms</h2><ol id="credits">', *credits, '</ol></section>',
             '<section id="disclaimers"><h2>Methods and source limits</h2>', *limitations, '</section>', guide, '</main></body></html>']
-    footer = ('<nav class="footer-links" aria-label="Atlas reading"><a href="/methods.html#guide">Dataset Guide</a> · '
+    footer = ('<nav class="footer-links" aria-label="Atlas reading"><a href="/guide.html">How to Use</a> · '
+              '<a href="/methods.html#guide">Dataset Guide</a> · '
               '<a href="/methods.html#about">About</a><br>\n        '
               '<a href="/methods.html#sources">Methods, Sources &amp; Disclaimers ↗</a></nav>')
     files['web/index.html'], replaced = re.subn(r'<nav class="footer-links".*?</nav>', footer, PAGE.read_text(), flags=re.S)
@@ -171,15 +212,22 @@ def outputs(directory):
         '<div id="mission-copy" tabindex="0" role="region" aria-label="Mission and attribution">'+mission+'</div>', files['web/index.html'], flags=re.S)
     assert replaced == 1
     files['web/methods.html'] = '\n'.join(page)+'\n'
+    files['web/guide.html'] = '\n'.join([
+        head, '<title>How to Use · Roman Landscapes</title><link rel="icon" href="/icon-192.png">',
+        '<link rel="stylesheet" href="/style.css"></head><body class="methods guide-page">',
+        '<main><a href="/">← Back to Atlas</a><h1>How to Use Roman Landscapes</h1>',
+        user_guide, '</main></body></html>', ''])
     return files
 
 
 def check(directory):
     for name,text in outputs(directory).items():
-        assert (ROOT/name).read_text() == text, name
+        assert (ROOT/name).read_bytes() == text.encode(), name
     runbook = (ROOT/'docs/runbook.md').read_text()
     assert all('`'+key+'`' in runbook for key in ('ATLAS_LEGACY','ATLAS_PREVIOUS','ATLAS_PREVIOUS_PATCH'))
     html = (ROOT/'web/methods.html').read_text()
+    assert html.count('<h3 id="about-chapter-') == 3 and 'href="/guide.html"' in html
+    assert '<script' not in (ROOT/'web/guide.html').read_text()
     assert html.count('<h3 id="guide-chapter-') == 13 and html.count('>Source terms</a>') == 16
     assert all(f'id="{key}"' in html for key in ('about','guide','sources','disclaimers'))
     assert '<script' not in html and '258 relief tiles' in html and '394' in html

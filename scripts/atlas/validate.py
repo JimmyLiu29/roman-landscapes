@@ -210,6 +210,14 @@ def verify_pack(out, reports=None):
             notices.update(w['code'] for w in d.get('warnings', []))
             accounts.inspect(r, d)
             check_dates(d.get('dates', []))
+            if 'office_dates' in d:
+                check_dates(d['office_dates'])
+                offices = {s['id']: s for s in d['native']['claims']['P39'] if s['rank'] != 'deprecated'}
+                for item in d['office_dates']:
+                    parent = offices[item['statement_id']]
+                    assert item['key'] in ('P585', 'P580', 'P582')
+                    assert any(item['raw'] == snak.get('datavalue', {}).get('value', snak)
+                               for snak in parent['qualifiers'][item['key']])
             for e in d.get('dated_supporting_events', []):
                 check_dates(e['dates'])
     accounts.finish(reports, sources)

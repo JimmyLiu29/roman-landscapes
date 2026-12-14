@@ -1,7 +1,21 @@
 const SHELL = 'atlas-shell-__SHELL_VERSION__';
 // Cache the canonical root; static hosts may redirect /index.html to /.
 const FILES = __SHELL_FILES__.map(file => file === '/index.html' ? '/' : file);
+const INTEGRITY = __SHELL_INTEGRITY__;
 let legacyTakeover = false;
+
+async function checkShell(repair) {
+  const cache = await caches.open(SHELL);
+  const present = await Promise.all(FILES.map(path => cache.match(path)));
+  const missing = FILES.filter((_, i) => !present[i]);
+  if (!missing.length) return true;
+  if (!repair) return false;
+  // One atomic cache operation. A different deployment cannot patch an older shell.
+  await cache.addAll(missing.map(path => new Request(path, {
+    cache: 'reload', integrity: INTEGRITY[path]
+  })));
+  return (await Promise.all(FILES.map(path => cache.match(path)))).every(Boolean);
+}
 
 async function previousShells() {
   return (await caches.keys()).filter(key => key.startsWith('atlas-shell-') && key !== SHELL);
@@ -52,6 +66,11 @@ self.addEventListener('activate', event => {
 });
 self.addEventListener('message', event => {
   if (event.data === 'activate') self.skipWaiting();
+  if (event.data?.type === 'check-shell' && event.ports[0]) {
+    event.waitUntil(checkShell(event.data.repair).catch(() => false).then(complete => {
+      event.ports[0].postMessage({complete, shell: SHELL, count: FILES.length});
+    }));
+  }
 });
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
@@ -62,10 +81,16 @@ self.addEventListener('fetch', event => {
   }
   event.respondWith((async () => {
     const cache = await caches.open(SHELL);
-    if (url.pathname === '/release.json') {
-      return (await cache.match(event.request)) || fetch(event.request);
+    const path = url.pathname === '/index.html' ? '/' : url.pathname;
+    if (!FILES.includes(path)) return fetch(event.request);
+    const cached = await cache.match(path);
+    if (cached) return cached;
+    try {
+      await cache.add(new Request(path, {cache:'reload', integrity:INTEGRITY[path]}));
+      return await cache.match(path) || fetch(event.request);
+    } catch {
+      // Online navigation may still reach a newer deployment. Never cache that response here.
+      return fetch(event.request);
     }
-    const cached = await cache.match(event.request.mode === 'navigate' ? (url.pathname === '/index.html' ? '/' : url.pathname) : event.request);
-    return cached || fetch(event.request);
   })());
 });

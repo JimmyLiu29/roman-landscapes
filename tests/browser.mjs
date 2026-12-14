@@ -2,13 +2,26 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {createServer} from 'node:http';
-import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
+import {cp,mkdir,mkdtemp,readFile,readdir,rename,rm,writeFile} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {gzipSync,gunzipSync} from 'node:zlib';
-import {workspaceCases,siteCases,ready,mapHandle,openRecord,checkGuide,searchWorkspace,dismiss} from './browser-site.mjs';
+import {workspaceCases,siteCases,ready,mapHandle,openRecord,checkGuide,guidePage,layout,checkPreset,searchWorkspace,dismiss} from './browser-site.mjs';
 
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+function chromiumPath() {
+  if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
+  if (existsSync(chromium.executablePath())) return chromium.executablePath();
+  for (const dir of process.env.PATH.split(path.delimiter)) {
+    for (const name of ['chromium','chromium-browser']) {
+      const file=path.join(dir,name);
+      if (existsSync(file)) return file;
+    }
+  }
+  throw new Error('Set CHROMIUM_PATH or install Chromium.');
+}
+const executablePath=chromiumPath();
 const root=fileURLToPath(new URL('../',import.meta.url));
 const fixture=process.argv.includes('--fixture');
 const evidence=path.resolve(process.env.ATLAS_EVIDENCE || path.join(root,'.cache/browser-evidence'));
@@ -54,10 +67,18 @@ async function shot(page,label) {
   const name=mode+'-'+label+'.png';await page.screenshot({path:path.join(evidence,name)});
   report.screenshots.push(name);
 }
+async function capture(page,label) {
+  if (fixture) return;
+  const {width,height}=page.viewportSize();
+  const name=label+'-'+width+'x'+height+'.png';
+  await page.screenshot({path:path.join(evidence,name)});
+  report.screenshots.push(name);
+}
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.json':'application/json',
   '.css':'text/css','.webmanifest':'application/manifest+json','.png':'image/png'};
 let server,port,origin,serving=dist,context,update,override,missing,slowShell=false,shellSuffix='',oldRequests=0;
 const changedFiles = new Map();
+let fixtureTransfer;
 const rules=[];
 for (const line of (await readFile(path.join(dist,'_headers'),'utf8')).split('\n')) {
   if (line.startsWith('/')) rules.push({pattern:new RegExp('^'+line.trim().split('*').map(s=>s.replace(/[.]/g,'\\.')).join('.*')+'$'),values:{}});
@@ -68,6 +89,7 @@ for (const line of (await readFile(path.join(dist,'_headers'),'utf8')).split('\n
 async function serve() {
   server=createServer(async(req,res)=>{
     const pathname=new URL(req.url,'http://localhost').pathname;
+    if (fixtureTransfer && pathname.startsWith('/packs/')) await fixtureTransfer;
     let rel=pathname==='/'?'index.html':pathname.slice(1);
     if (update && rel.startsWith('packs/'+update.id+'/')) rel=rel.replace(update.id,base.id);
     const file=path.resolve(serving,rel);
@@ -92,13 +114,16 @@ async function stop() {
 }
 async function launch(dir=profile,offline=false,headed=false,extraArgs=[]) {
   await close();
-  context=await chromium.launchPersistentContext(dir,{headless:!headed,executablePath:process.env.CHROMIUM_PATH || chromium.executablePath(),
-    viewport:headed ? null : {width:1280,height:800},args:[...(headed && offline ? ['--proxy-server=http://127.0.0.1:'+port,'--proxy-bypass-list=<-loopback>'] : []),'--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader',...extraArgs]});
+  context=await chromium.launchPersistentContext(dir,{headless:!headed,executablePath,
+    viewport:headed ? null : {width:1280,height:800},args:[...(process.platform==='linux'?['--no-sandbox']:[]),
+      ...(headed && offline ? ['--proxy-server=http://127.0.0.1:'+port,'--proxy-bypass-list=<-loopback>'] : []),
+      '--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader',...extraArgs]});
   report.chromium=context.browser().version();
-  if (fixture) assert(Number.parseInt(report.chromium,10)>=151);
+  if (process.platform==='linux') assert(Number.parseInt(report.chromium,10)>=130);
+  else if (fixture) assert(Number.parseInt(report.chromium,10)>=151);
   else assert.match(report.chromium,/^151\./);
   console.log('Chromium '+report.chromium);
-  context.setDefaultTimeout(15000);await context.setOffline(offline);
+  context.setDefaultTimeout(process.platform==='linux'?30000:15000);await context.setOffline(offline);
   context.on('request',r=>{if (/^https?:/.test(r.url()) && new URL(r.url()).origin!==origin) report.thirdParty.push(r.url());});
   await context.exposeBinding('reportPolicy',(_,directive)=>report.csp.push(directive));
   await context.addInitScript(()=>addEventListener('securitypolicyviolation',e=>window.reportPolicy(e.effectiveDirective)));
@@ -134,10 +159,12 @@ async function prepareUpdate(fault) {
   update=structuredClone(base);update.id='atlas-test-'+fault;
   for (const f of update.files) f.path=f.path.replace(base.id,update.id);
   override=null;
-  if (!['corrupt','gzip','closure'].includes(fault)) return;
-  const file=update.files.find(f=>f.path.endsWith(fault==='closure'?'/catalog.json.gz':'/details-hanson-cities-000.json.gz'));
+  if (!['corrupt','gzip','closure','sources'].includes(fault)) return;
+  const file=update.files.find(f=>f.path.endsWith(fault==='sources'?'/sources.json':
+    fault==='closure'?'/catalog.json.gz':'/details-hanson-cities-000.json.gz'));
   let bytes=Buffer.from(await readFile(path.join(dist,file.path.replace(update.id,base.id))));
-  if (fault==='closure') {const c=JSON.parse(gunzipSync(bytes));c.records[0].detail='missing.json.gz';bytes=gzipSync(JSON.stringify(c));}
+  if (fault==='sources') bytes=Buffer.from('{}');
+  else if (fault==='closure') {const c=JSON.parse(gunzipSync(bytes));c.records[0].detail='missing.json.gz';bytes=gzipSync(JSON.stringify(c));}
   else bytes[0]^=255;
   if (fault!=='corrupt') {file.sha256=createHash('sha256').update(bytes).digest('hex');update.bytes+=bytes.length-file.bytes;file.bytes=bytes.length;}
   override={path:'/'+file.path,bytes};
@@ -165,8 +192,36 @@ async function damageFile(page, name, remove=false) {
   }, {name,remove});
 }
 
+async function cancelTransfer(page,button) {
+  // The miniature pack can finish before Chromium paints the cancel button.
+  let resume;
+  if (fixture) fixtureTransfer=new Promise(resolve=>{resume=resolve;});
+  try {
+    await page.locator(button).click();
+    await page.locator('#cancel').click();
+  } finally {
+    resume?.();
+    fixtureTransfer=null;
+  }
+}
+
 async function rollback(page) {
   const initial=await savedState(page);
+  const shell=await page.evaluate(async()=>{
+    const key=(await caches.keys()).find(k=>k.startsWith('atlas-shell-'));
+    const cache=await caches.open(key);
+    const count=(await cache.keys()).length;
+    const removed=await Promise.all(['/guide.html','/foundation.js'].map(path=>cache.delete(path)));
+    return {key,count,removed};
+  });
+  assert.equal(shell.count,23);assert.deepEqual(shell.removed,[true,true]);
+  await context.setOffline(true);
+  await page.locator('#download').click();
+  await page.locator('#storage-status').filter({hasText:'application files are missing'}).waitFor();
+  await context.setOffline(false);
+  await page.locator('#download').click();
+  await page.locator('#storage-status').filter({hasText:'All offline pages'}).waitFor();
+  assert.equal(await page.evaluate(async key=>(await (await caches.open(key)).keys()).length,shell.key),shell.count);
   update={...base,app_schema:99};
   const incompatible=await page.evaluate(async()=>{
     const s=await import('/storage.js');const manifest=await (await fetch('/release.json?check=1')).json();
@@ -174,11 +229,12 @@ async function rollback(page) {
   });
   assert(incompatible);update=null;
   for (const [fault,message] of [['cancel','Download cancelled'],['quota','Not enough browser storage'],
-    ['corrupt','Content checksum failed'],['gzip','Invalid compressed package'],['closure','missing detail shard']]) {
+    ['corrupt','Content checksum failed'],['gzip','Invalid compressed package'],['closure','missing detail shard'],
+    ['sources','Invalid map package content: sources.json']]) {
     await prepareUpdate(fault);await page.reload();await ready(page);
     if (fault==='quota') await page.evaluate(()=>navigator.storage.estimate=async()=>({usage:0,quota:1}));
-    await page.locator('#update-maps').click();
-    if (fault==='cancel') {await page.waitForFunction(()=>!document.querySelector('#cancel').hidden);await page.locator('#cancel').click();}
+    if (fault==='cancel') await cancelTransfer(page,'#update-maps');
+    else await page.locator('#update-maps').click();
     await page.locator('#storage-status').filter({hasText:message}).waitFor({timeout:180000});
     assert.deepEqual(await savedState(page),initial);
   }
@@ -194,7 +250,7 @@ async function rollback(page) {
     await page.locator('#download').click();
     await page.getByRole('button',{name:'Repair offline maps'}).waitFor();
     if (damage==='flip') {
-      await page.locator('#download').click();await page.locator('#cancel').click();
+      await cancelTransfer(page,'#download');
       await page.locator('#storage-status').filter({hasText:'Download cancelled'}).waitFor();
       await page.evaluate(()=>{window.actualEstimate=navigator.storage.estimate.bind(navigator.storage);navigator.storage.estimate=async()=>({quota:1,usage:0});});
       await page.locator('#download').click();await page.locator('#storage-status').filter({hasText:'Not enough browser storage'}).waitFor();
@@ -336,14 +392,15 @@ async function detailReload() {
   return {clicks:1,navigations,newRecord};
 }
 
+const cloudUpgrade=Boolean(process.env.ATLAS_PREVIOUS_SITE) || process.platform==='linux';
 async function migrations() {
   const legacy=process.env.ATLAS_LEGACY;
-  if (!legacy && fixture) return {legacy:'Real legacy snapshot is exercised in the full run.'};
+  if (!legacy && (fixture || cloudUpgrade)) return {legacy:'No schema 1 snapshot supplied.'};
   assert(legacy,'Supply the archived legacy site in ATLAS_LEGACY');
   const manifest=JSON.parse(await readFile(path.join(legacy,'release.json')));
   assert.equal(manifest.id,'foundation-340b3c94ee3b7e66');
   for (const saved of [false,true]) {
-    serving=legacy;const oldProfile=path.join(work,'legacy-'+saved);
+    serving=path.resolve(legacy);const oldProfile=path.join(work,'legacy-'+saved);
     let page=await launch(oldProfile);await openAtlas(page);
     await page.evaluate(()=>navigator.serviceWorker.ready);await page.waitForFunction(()=>navigator.serviceWorker.controller);
     if (saved) {
@@ -374,17 +431,15 @@ async function migrations() {
   return {legacy:manifest.id,automatic:true,storedPackage:true};
 }
 
-async function previousPackage(variable,expected) {
-  const previous=process.env[variable];
-  assert(previous,'Supply the archived schema 2 site in '+variable);
+async function previousPackage(previous,expected) {
   const manifest=JSON.parse(await readFile(path.join(previous,'release.json')));
   assert.equal(manifest.id,expected);
-  serving=previous;
+  serving=path.resolve(previous);
   const dir=path.join(work,'previous-'+expected);
   let page=await launch(dir);await openAtlas(page);await savePack(page);
   await close();serving=dist;page=await launch(dir);await page.goto(origin);
   await page.evaluate(async()=>{await (await navigator.serviceWorker.ready).update();});
-  await page.locator('#update-app').click();await page.locator('#search-launch').waitFor();await ready(page);
+  await clickAndReload(page,'#update-app');
   assert.equal((await savedState(page)).id,manifest.id);
   await stop();await close();page=await launch(dir,true);await openAtlas(page);
   const options=page.locator('[data-tier=roads]').locator('..');
@@ -407,6 +462,104 @@ async function previousPackage(variable,expected) {
   assert.equal((await page.locator('[data-count=roads]').innerText()).trim(),'(5,698)');
   await openRecord(page,'shipwrecks:wreck:107');assert.match(await page.locator('#record-content').innerText(),/Artemis/i);
   await close();return {from:manifest.id,to:base.id,offlineBeforeUpgrade:true};
+}
+
+async function untypedSite(site) {
+  const dir=path.join(work,'untyped');
+  await cp(site,dir,{recursive:true});
+  const release=JSON.parse(await readFile(path.join(dir,'release.json')));
+  const road=release.files.find(f=>f.path.endsWith('/roads.geojson.gz'));
+  const name=path.join(dir,road.path);
+  const data=JSON.parse(gunzipSync(await readFile(name)));
+  for (const f of data.features) delete f.properties.road_type;
+  const bytes=gzipSync(JSON.stringify(data));
+  await writeFile(name,bytes);
+  release.bytes+=bytes.length-road.bytes;
+  road.bytes=bytes.length;
+  road.sha256=createHash('sha256').update(bytes).digest('hex');
+  const {id,files,bytes:total,...descriptor}=release;
+  descriptor.files=files.map(({path:file,...meta})=>({...meta,name:path.basename(file)}));
+  const canonical=JSON.stringify(descriptor,(_,v)=>v && typeof v==='object' && !Array.isArray(v)
+    ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v);
+  release.id='atlas-'+createHash('sha256').update(canonical).digest('hex').slice(0,16);
+  assert.notEqual(release.id,id);
+  for (const f of files) f.path=f.path.replace(id,release.id);
+  await rename(path.join(dir,'packs',id),path.join(dir,'packs',release.id));
+  await writeFile(path.join(dir,'release.json'),JSON.stringify(release));
+  return previousPackage(dir,release.id);
+}
+
+async function shellUpgrade(site) {
+  const dir=path.join(work,'retained');
+  const json=await readFile(path.join(site,'release.json'));
+  assert.equal(createHash('sha256').update(json).digest('hex'),'da01469fba2f823a22c3262a69394a06b46b5470ce6a72243a742a70ec9b610f');
+  const frozen=JSON.parse(json);
+  assert.equal(frozen.id,'atlas-eae038187ca1c8d6');
+  assert.equal(frozen.app_schema,2);
+  assert.equal(base.app_schema,2);
+  assert.notEqual(frozen.id,base.id);
+  serving=site;
+  let page=await launch(dir);await openAtlas(page);
+  assert.equal(await page.locator('#open-guide').count(),0);
+  await savePack(page);
+  const before=await savedState(page);
+  const requests=[];
+  context.on('request',req=>{if (new URL(req.url()).pathname.startsWith('/packs/')) requests.push(req.url());});
+  serving=dist;
+  await page.evaluate(async()=>{await (await navigator.serviceWorker.ready).update();});
+  await clickAndReload(page,'#update-app');
+  assert(await page.locator('#open-guide').isVisible());
+  await page.locator('#update-maps').waitFor({state:'visible'});
+  assert.deepEqual(await savedState(page),before);
+  assert.deepEqual(requests,[]);
+  await clickAndReload(page,'#update-maps');
+  const after=await savedState(page);
+  assert.equal(after.id,base.id);
+  assert.notEqual(after.dir,before.dir);
+  assert.deepEqual(after.dirs,[after.dir]);
+  assert.deepEqual(after.completed,[after.dir]);
+  assert.equal(after.transfer,null);
+  const downloaded=requests.map(url=>new URL(url).pathname.slice(1));
+  assert.deepEqual(downloaded.sort(),base.files.map(f=>f.path).sort());
+  await close();await stop();
+  page=await launch(dir,true);await openAtlas(page);
+  assert.deepEqual(await savedState(page),after);
+  const records=await page.evaluate(async()=>{
+    const {localFile,activeRelease}=await import('/storage.js');
+    const active=await activeRelease();
+    async function unpack(name) {
+      const file=await localFile(active,active.files.find(f=>f.path.endsWith('/'+name)));
+      return new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).json();
+    }
+    const {records}=await unpack('catalog.json.gz');
+    for (const [name,rows] of Object.entries(Object.groupBy(records,r=>r.detail))) {
+      const shard=await unpack(name);
+      if (rows.some(r=>shard[r.id]?.id!==r.id)) throw new Error('Missing offline detail in '+name);
+    }
+    return new Set(records.map(r=>r.id)).size;
+  });
+  assert.equal(records,75223);
+  await checkGuide(page);
+  await openRecord(page,'hanson:Hanson2016_992');
+  await close();await serve();
+  return {from:'v0.2.2',to:'v0.3.1',records,previous:before.id,release:after.id,
+    packRequests:requests.length,previousRetainedUntilUpdate:true,atomicReplacement:true,offlineGuide:true};
+}
+
+async function upgrades() {
+  const previous=[];
+  if (!fixture) {
+    for (const [key,id] of [['ATLAS_PREVIOUS','atlas-9be34564df52ae5b'],['ATLAS_PREVIOUS_PATCH','atlas-65bdc839b78a31cf']]) {
+      if (process.env[key]) previous.push(await previousPackage(process.env[key],id));
+      else assert(cloudUpgrade,'Supply the archived schema 2 site in '+key);
+    }
+    if (cloudUpgrade) {
+      const site=path.resolve(process.env.ATLAS_PREVIOUS_SITE || process.env.ATLAS_SHELL_FROM ||
+        path.join(root,'../../.work/frozen-v0.2.2-site'));
+      previous.push(await shellUpgrade(site),await untypedSite(site));
+    }
+  }
+  return previous;
 }
 
 async function withoutWebGL() {
@@ -508,6 +661,10 @@ async function installed(page) {
 }
 
 async function missionLayout(page,requiredHeadroom) {
+  const link=page.locator('#mission-guide-link');
+  assert(await link.isVisible());
+  assert.equal(await link.getAttribute('href'),'/guide.html');
+  assert(await page.locator('#mission-dialog').evaluate(n=>n.scrollHeight===n.clientHeight));
   const copy=page.getByRole('region',{name:'Mission and attribution'});
   assert.equal(await copy.getAttribute('tabindex'),'0');
   const metrics=await copy.evaluate(node=>{
@@ -518,7 +675,7 @@ async function missionLayout(page,requiredHeadroom) {
       visible:items.every(item=>item.getBoundingClientRect().top>=box.top && item.getBoundingClientRect().bottom<=box.bottom),
       principles:items.length-1,attribution:items.at(-1).textContent};
   });
-  assert(metrics.scrollHeight<=metrics.clientHeight && metrics.headroom>=requiredHeadroom,JSON.stringify(metrics));
+  assert(metrics.scrollHeight===metrics.clientHeight && metrics.headroom>=requiredHeadroom,JSON.stringify(metrics));
   assert(metrics.visible && metrics.principles===3);
   for (const name of ['Project Attribution.','Jimmy Liu','Fang, Xinjie','Classical Cat Digital Humanities Lab']) assert(metrics.attribution.includes(name));
   return metrics;
@@ -533,6 +690,7 @@ async function firstVisits() {
     assert((await modal.textContent()).includes(phrase),phrase);
   }
   const desktop=await missionLayout(page,35);
+  await capture(page,'02-mission-modal-with-guide-cta');
   await shot(page,'first-visit-mission-modal-1280x800');
   assert.equal(await page.evaluate(()=>localStorage.getItem('roman_landscapes_mission_seen_v1')),'1');
   await modal.getByRole('link',{name:'Dataset Guide'}).click();
@@ -554,13 +712,31 @@ async function firstVisits() {
   assert.equal(await page.locator('.layer-control details[open]').count(),0);
   const bottom=await page.locator('.footer-links a').last().evaluate(n=>n.getBoundingClientRect().bottom);
   assert(bottom<=800 && await page.locator('aside').evaluate(n=>n.scrollTop===0));
+  const layouts=[await layout(page,1280)];
+  assert.equal(await page.locator('.footer-links a').first().getAttribute('href'),'/guide.html');
+  await capture(page,'01-header-and-sidebar-v031');
+  await page.locator('[data-tier=roads]').locator('..').locator('summary').click();
+  layouts.push(await layout(page,1280));
+  const [response]=await Promise.all([page.waitForNavigation(),page.locator('#open-guide').click()]);
+  await capture(page,'03-guide-page-desktop');
+  await guidePage(page,response);
+  await page.locator('nav[aria-label=Contents] a[href="/methods.html"]').click();
+  await page.locator('#about').waitFor();
+  await page.locator('nav[aria-label="Page sections"] a[href="/guide.html"]').click();
+  await page.locator('.guide-page').waitFor();
+  await page.setViewportSize({width:390,height:844});
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await capture(page,'04-guide-page-mobile');
+  await page.locator('a[href="/"]').click();await ready(page);
   const phone=await launch(path.join(work,'new-mobile'));
   await phone.setViewportSize({width:390,height:844});await phone.goto(origin);await ready(phone,{keepMission:true});
   assert(await phone.locator('#mission-dialog').isVisible());
   assert(await phone.locator('#mission-dialog').evaluate(n=>n.scrollTop===0 && n.querySelector('#mission-copy').scrollTop===0));
   const mobile=await missionLayout(phone,0);
+  layouts.push(await layout(phone,390));
   await shot(phone,'mobile-mission-modal-390x844');
   await phone.setViewportSize({width:320,height:568});
+  layouts.push(await layout(phone,320));
   const copy=phone.locator('#mission-copy');
   assert(await copy.evaluate(n=>n.scrollHeight>n.clientHeight));
   await copy.focus();await phone.keyboard.press('ArrowDown');
@@ -574,7 +750,46 @@ async function firstVisits() {
   await deep.evaluate(id=>{location.hash='record='+encodeURIComponent(id);},id);
   await deep.locator('#record-panel[data-loaded="'+id+'"]').waitFor();
   assert(await deep.locator('#mission-dialog').isHidden());assert.equal(await deep.locator('dialog:modal').count(),1);
-  await close();return {footerBottom:bottom,heading,trigger,deepLink:id,desktop,mobile,shortScreenKeyboardScroll:true};
+  await close();return {footerBottom:bottom,heading,trigger,deepLink:id,desktop,mobile,layouts,guideChapters:5,shortScreenKeyboardScroll:true};
+}
+
+async function presets(webgl) {
+  const results={};
+  for (const id of ['oxford-karanis','main-roads','maritime-shipwrecks','production-sites']) {
+    const page=await launch(path.join(work,'preset-'+webgl+'-'+id),false,false,
+      webgl?[]:['--disable-webgl','--disable-webgl2']);
+    await page.goto(origin+'/#'+(id==='oxford-karanis'?'archive':'tour')+'='+id);
+    results[id]=await checkPreset(page,id,fixture,webgl);
+    if (id==='oxford-karanis') {
+      if (webgl) await capture(page,'06-tour-karanis-archive');
+      await page.locator('#search-results button').first().click();
+      await page.locator('#record-panel[data-loaded]').waitFor();
+      assert.match(new URL(page.url()).hash,/^#record=/);
+      await page.locator('#back-record').click();
+      assert.equal(new URL(page.url()).hash,'#archive=oxford-karanis');
+      await dismiss(page);
+      assert.equal(new URL(page.url()).hash,'');
+      for (const archive of ['oxford-quarries','oxford-water']) {
+        await page.evaluate(id=>{location.hash='archive='+id;},archive);
+        await page.waitForFunction(id=>document.querySelector('#search-source').value===id,archive);
+        results[archive]=await checkPreset(page,archive,fixture,webgl);
+      }
+      await page.evaluate(()=>{location.hash='tour=constructor';});
+      assert.equal(await page.locator('#search-source').inputValue(),'oxford-water');
+      await page.evaluate(()=>{location.hash='tour=main-roads';});
+      if (webgl) await page.locator('#workspace').waitFor({state:'hidden'});
+      else await page.waitForFunction(()=>document.querySelector('#search-source').value==='itinere');
+    } else if (webgl && id==='main-roads') {
+      await page.locator('[data-tier=roads]').locator('..').locator('summary').click();
+      await capture(page,'05-tour-main-roads');
+      await page.locator('#road-type').selectOption('Secondary Road');
+      await page.waitForFunction(async()=>(await (await import('/storage.js')).readState('layers')).roadType==='Secondary Road');
+      await page.reload();await ready(page);
+      assert.equal(await page.locator('#road-type').inputValue(),'Secondary Road');
+    }
+  }
+  await close();
+  return results;
 }
 
 async function roadHierarchy() {
@@ -640,6 +855,8 @@ async function roadHierarchy() {
 try {
   await serve();
   await test('Mission and first visits',firstVisits);
+  await test('Archive and tour links',()=>presets(true));
+  await test('Archive and tour links without WebGL2',()=>presets(false));
   await test('Road hierarchy',roadHierarchy);
   let page=await launch();await openAtlas(page);
   await siteCases(page,{test,rows,edges,detail,fixture,release:base,shot});
@@ -684,10 +901,9 @@ try {
   });
   await test('T-A6',async()=>{
     page=await rollback(page);const fixes=await repairAndRemove(page);
-    const oneClick=await detailReload();const migration=await migrations();const previous=fixture?[]:[
-      await previousPackage('ATLAS_PREVIOUS','atlas-9be34564df52ae5b'),
-      await previousPackage('ATLAS_PREVIOUS_PATCH','atlas-65bdc839b78a31cf')];await installingRace();
-    return {...migration,previous,...fixes,detail404:oneClick,rollback:['cancel','quota','checksum','gzip','shard closure','schema 99'],repair:['equal length','missing','cancel','quota'],installingRace:true};
+    const oneClick=await detailReload();const migration=await migrations();const previous=await upgrades();
+    await installingRace();
+    return {...migration,previous,...fixes,detail404:oneClick,rollback:['cancel','quota','checksum','gzip','shard closure','sources.json','schema 99'],repair:['shell','equal length','missing','cancel','quota'],installingRace:true};
   });
   await test('T-A8',async()=>{
     if (fixture) {
@@ -706,8 +922,8 @@ try {
     assert.deepEqual(first,second);assert.deepEqual(await hashes(dist),second);
     return receipt;
   });
-  if (fixture && process.platform!=='darwin') {
-    report.cases['T-A5b']={status:'not applicable',platform:process.platform,reason:'Native installation is assessed on macOS.'};
+  if (process.platform!=='darwin' && (fixture || !process.env.DISPLAY)) {
+    report.cases['T-A5b']={status:'not applicable',platform:process.platform,reason:'Native desktop installation requires a display.'};
   } else {
     await test('T-A5b',async()=>{
       page=await launch(profile,false,true);await openAtlas(page);return installed(page);

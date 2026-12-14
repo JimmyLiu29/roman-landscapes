@@ -1,11 +1,16 @@
 import { cityLabels } from './city-labels.js';
 import { searchIndex } from './search.js';
-import { element, renderDetail } from './details.js';
+import { element, readingSnapshot, renderDetail, restoreReading } from './details.js';
 
 import { economyColors, registry } from './layers.js';
 
 const $=selector=>document.querySelector(selector);
 const empty={type:'FeatureCollection',features:[]};
+const tours=new Map([
+  ['main-roads',{source:'itinere',layers:['roads']}],
+  ['maritime-shipwrecks',{source:'oxford-shipwrecks',layers:['maritime','economy'],category:'Shipwrecks and cargo'}],
+  ['production-sites',{source:'oxford-mines',layers:['economy'],category:''}]
+]);
 
 function geometryBounds(coordinates, bounds) {
   if (!Array.isArray(coordinates)) return bounds;
@@ -86,9 +91,21 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
   let selected, category='', overlap=[];
   const picker=$('#overlap-picker'), choices=$('#overlap-records');
   let highlighted=null;
+  function enabledLayers(record) {
+    return record.layers.filter(layer=>allowed(layer,attributes.get(record.id+'#'+layer)));
+  }
+  function frameSelection() {
+    if (!map || !selected) return;
+    const {record,detail}=selected;
+    const boxes=enabledLayers(record).map(layer=>record.layer_bboxes?.[layer]).filter(Boolean);
+    const bounds=boxes.length
+      ? [0,1,2,3].map(i=>(i<2?Math.min:Math.max)(...boxes.map(box=>box[i])))
+      : record.bbox || geometryBounds(detail.geometry?.coordinates);
+    if (bounds) map.fitBounds([[bounds[0],bounds[1]],[bounds[2],bounds[3]]],{maxZoom:6,padding:40,duration:0});
+  }
   function highlight() {
     const layers=selected?.record.layers || [];
-    const visibleLayers=layers.filter(layer=>allowed(layer,attributes.get(selected.record.id+'#'+layer)));
+    const visibleLayers=selected ? enabledLayers(selected.record) : [];
     const shownLayers=visibleLayers.length ? visibleLayers : layers;
     const noticeHidden=!layers.length || Boolean(visibleLayers.length);
     const banner=$('#selection-notice');
@@ -109,20 +126,23 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
   function snapshot() {
     if (!view) return null;
     return {type:view,id:$('#record-panel').dataset.record,row:focusReference,scroll:bodyScroll.scrollTop,
+      reading:view==='detail' ? readingSnapshot($('#record-content')) : null,
+      trigger:document.activeElement?.dataset.record,
       count:overlap.length,overlap,overlapGroup,q:$('#search').value,source:filter.value,category,shown};
   }
   const mission=$('#mission-dialog');
   if (!map) {
     dialog.classList.add('archive-workspace');
     $('#map-error').after(dialog);
-    document.addEventListener('keydown',event=>{
-      if (event.key==='Escape' && dialog.open && !mission.open) {
-        event.preventDefault();
-        clear();
-      }
-    });
   }
+  document.addEventListener('keydown',event=>{
+    if (event.key==='Escape' && !mission.open && ((!map && dialog.open) || !$('#selection-pill').hidden)) {
+      event.preventDefault();
+      clear();
+    }
+  });
   function enter(type,remember=true) {
+    clearTimeout(timer);
     if (mission.open) mission.close();
     if (remember && view) trail.push(snapshot());
     if (!dialog.open) {
@@ -138,15 +158,16 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
     if (trail.length) $('#back-record').textContent='← Back to '+titleOf(trail.at(-1));
     bodyScroll.scrollTop=0;
   }
-  function recordHash(id) {
-    const url=new URL(location.href);url.hash=id?'record='+encodeURIComponent(id):'';
-    history.replaceState(null,'',url);
+  function setHash(id,kind='record',state=null) {
+    const url=new URL(location.href);url.hash=id?kind+'='+encodeURIComponent(id):'';
+    history.replaceState(state,'',url);
   }
   function clear() {
+    clearTimeout(timer);
     ++generation; selected=null; overlap=[]; overlapGroup=''; trail.length=0; view=null;
     $('#selection-pill').hidden=true;$('#record-panel').hidden=picker.hidden=true;
     delete $('#record-panel').dataset.loaded;delete $('#record-panel').dataset.record;
-    recordHash(null); highlight();dialog.close();opener?.focus({preventScroll:true});
+    setHash(null); highlight();dialog.close();opener?.focus({preventScroll:true});
   }
   function makeChoice(record,action) {
     const b=element('button',record.label.replace(/\s+/g,' ').trim());
@@ -238,7 +259,9 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
       return {key,swatch,values,source};
     });
     $('#layer-legend').append(legend);
-    const options=element('details');options.append(element('summary','Options'));
+    const options=element('details'), toggle=element('summary','Options');
+    toggle.setAttribute('aria-label',group.title+' options');
+    options.append(toggle);
     if (group.tier || group.id==='economy' || group.sources.some(f=>f.switchLabel)) row.append(options);
     const ui={input,count,legend,keys}; controls.set(group.id,ui);
     input.onchange=()=>{state[group.id]=input.checked;save();};
@@ -282,7 +305,7 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
     }
   }
   const cache=new Map(); let generation=0;
-  async function select(id,focusRow,origin='search') {
+  async function select(id,focusRow,origin='search',previous=null) {
     const record=byID.get(id);
     if (!record) return;
     const turn=++generation, panel=$('#record-panel');
@@ -290,7 +313,7 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
     panel.dataset.record=id;delete panel.dataset.loaded;
     const locate=origin!=='picker';
     if (locate) overlap=[];
-    recordHash(id);
+    setHash(id);
     const body=$('#record-content'); body.replaceChildren(element('p','Loading record…'));
     selected=null; highlight();
     try {
@@ -312,15 +335,13 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
       $('#copy-link').hidden=false;$('#copy-link').textContent='Copy link';
       $('#view-map').hidden=!map || !detail.geometry;
 
-      if (locate && map) {
-        const boxes=record.layers.filter(l=>allowed(l,attributes.get(id+'#'+l))).map(l=>record.layer_bboxes?.[l]).filter(Boolean);
-        let bounds=record.bbox;
-        if (boxes.length) bounds=[0,1,2,3].map((i)=>(i<2?Math.min:Math.max)(...boxes.map(box=>box[i])));
-        if (!bounds) bounds = geometryBounds(detail.geometry?.coordinates);
-        if (bounds) map.fitBounds([[bounds[0],bounds[1]],[bounds[2],bounds[3]]],{maxZoom:6,padding:40,duration:0});
-      }
+      if (locate) frameSelection();
+      const trigger=previous?.reading && restoreReading(body,previous.reading);
+      bodyScroll.scrollTop=previous?.scroll || 0;
+      const target=trigger || body.querySelector('.selected-reference') || body.querySelector('h3');
+      target.focus({preventScroll:Boolean(previous)});
+      if (!map && narrow.matches) dialog.scrollIntoView({block:'start'});
       panel.dataset.loaded=id;
-      if (focusRow) body.querySelector('.selected-reference')?.focus();
     } catch (error) {
       if (turn!==generation) return;
       body.replaceChildren(element('p',error.message));
@@ -340,13 +361,13 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
     minimizedScroll=bodyScroll.scrollTop;dialog.close();
     const pill=$('#selection-pill');pill.querySelector('span').textContent='Selected: '+selected.record.label;
     pill.hidden=false;$('#restore-record').focus({preventScroll:true});
-    const b=selected.record.bbox;
-    if (b) map.fitBounds([[b[0],b[1]],[b[2],b[3]]],{maxZoom:6,padding:40,duration:0});
+    if (narrow.matches) $('.map-panel').scrollIntoView({block:'start'});
+    frameSelection();
   };
   $('#restore-record').onclick=()=>{dialog.showModal();$('#selection-pill').hidden=true;bodyScroll.scrollTop=minimizedScroll;};
   $('#copy-link').onclick=async()=>{
     const id=selected?.record.id;if (!id) return;
-    recordHash(id);
+    setHash(id);
     try {await navigator.clipboard.writeText(location.href);$('#copy-link').textContent='Link copied';}
     catch {$('#copy-link').textContent='Copy the address bar link';}
     setTimeout(()=>{$('#copy-link').textContent='Copy link';},1800);
@@ -366,6 +387,7 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
     for (const {record} of hits.slice(shown,shown+25)) $('#search-results').append(makeChoice(record,()=>select(record.id)));
     shown=Math.min(shown+25,hits.length);$('#more-results').hidden=shown>=hits.length;
     const archive=archives.some(a=>a.id===filter.value) && !$('#search').value.trim() && !category;
+    setHash(archive ? filter.value : null,'archive');
     $('#search-status').textContent=!filter.value && !category && !$('#search').value.trim()
       ? 'Enter a place, person, route, commodity or source ID, or choose a dataset to browse.'
       : archive ? 'Showing '+(shown?'1–':'')+number(shown)+' of '+number(hits.length)+' records in source order'
@@ -373,19 +395,27 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
     if (document.activeElement===$('#more-results') && $('#more-results').hidden) $('#search-results').children[first]?.focus();
   }
   function search() {
+    if (view!=='search') return;
     const candidates=category && !filter.value && !$('#search').value.trim()
       ? records.map(record=>({record})) : index.search($('#search').value,filter.value);
     hits=[...candidates].filter(hit=>!category || kindOf(hit.record)===category);shown=0;
     $('#search-results').replaceChildren();more();
   }
-  function browse(source='',query='') {
-    enter('search',view==='detail' && dialog.open);
-    ++generation; selected=null;highlight();recordHash(null);
+  function browse(source='',query='',root=false) {
+    if (root) {
+      trail.length=0;
+      view=null;
+      overlap=[];
+      overlapGroup='';
+    }
+    enter('search',!root && view==='detail' && dialog.open);
+    ++generation; selected=null;highlight();
     filter.value=source;category='';categories();$('#search').value=query;search();$('#search').focus({preventScroll:true});
+    if (!map && narrow.matches) dialog.scrollIntoView({block:'start'});
   }
   let timer;
   const launch=$('#query-launch');
-  function launchSearch() {clearTimeout(timer);browse('',launch.value);}
+  function launchSearch() {browse('',launch.value,true);}
   $('#search-launch').onsubmit=e=>{e.preventDefault();launchSearch();};
   launch.oninput=()=>{clearTimeout(timer);timer=setTimeout(launchSearch,170);};
   $('#search').oninput=()=>{clearTimeout(timer);timer=setTimeout(search,120);};
@@ -393,7 +423,7 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
   categoryFilter.onchange=()=>{category=categoryFilter.value;search();};
   for (const archive of archives) {
     const open=element('button',archive.label.replace(/^Oxford /,'')+' ('+number(archive.record_count)+')');
-    open.dataset.archive=archive.id;open.onclick=()=>browse(archive.id);$('#archives').append(open);
+    open.dataset.archive=archive.id;open.onclick=()=>browse(archive.id,'',true);$('#archives').append(open);
     if (archive.anchor_id) {
       const anchor=element('button','Karanis map anchor');anchor.className='archive-anchor';anchor.onclick=()=>select(archive.anchor_id);
       $('#archives').append(anchor);
@@ -402,9 +432,9 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
   $('#back-record').onclick=async()=>{
     const prev=trail.pop(); if (!prev) return;
     ++generation;selected=null;highlight();overlap=prev.overlap;overlapGroup=prev.overlapGroup;
-    if (prev.type==='detail') await select(prev.id,prev.row,'back');
+    if (prev.type==='detail') return select(prev.id,prev.row,'back',prev);
     else {
-      recordHash(null);enter(prev.type,false);
+      setHash(null);enter(prev.type,false);
       if (prev.type==='picker') showPicker();
       else {
         filter.value=prev.source;category=prev.category;categories();$('#search').value=prev.q;search();
@@ -412,14 +442,42 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
       }
     }
     bodyScroll.scrollTop=prev.scroll;
+    const list=prev.type==='picker' ? choices : $('#search-results');
+    [...list.children].find(b=>b.dataset.record===prev.trigger)?.focus({preventScroll:true});
   };
-  function fromHash() {
-    const id=new URLSearchParams(location.hash.slice(1)).get('record');
-    if (id && byID.has(id)) {trail.length=0;select(id,null,'back');return true;}
-    if (dialog.open) clear();
-    return false;
+  function fromHash(resume=false) {
+    const params=new URLSearchParams(location.hash.slice(1));
+    if (resume && !location.hash && tours.has(history.state?.tour)) params.set('tour',history.state.tour);
+    if (params.size!==1) {
+      if (!location.hash && view) clear();
+      return false;
+    }
+    const [[kind,id]]=params;
+    const tour=kind==='tour' && tours.get(id);
+    if (!tour && !(kind==='record' && byID.has(id)) &&
+        !(kind==='archive' && archives.some(a=>a.id===id))) return false;
+    if (mission.open) mission.close();
+    clear();
+    if (kind==='record') select(id,null,'back');
+    else if (kind==='archive') browse(id,'',true);
+    else if (!map) browse(tour.source,'',true);
+    else {
+      for (const layer of tour.layers) controls.get(layer).input.checked=state[layer]=true;
+      if (id==='main-roads') {
+        const roads=controls.get('roads');
+        roads.select.value=state.tiers.roads='all';
+        roads.hierarchy.value=state.roadType=hasRoadTypes?'Main Road':'';
+      } else {
+        controls.get('economy').select.value=state.categories.economy=tour.category;
+      }
+      const [west,south,east,north]=release.bounds;
+      map.fitBounds([[west,south],[east,north]],{padding:16,duration:0,bearing:0});
+      save();
+    }
+    if (tour) setHash(null,'tour',{tour:id});
+    return true;
   }
-  window.addEventListener('hashchange',fromHash);
+  window.addEventListener('hashchange',()=>fromHash());
   const priority=new Map(files.map(f=>[f.id,f.pickPriority]));
   const compare=(a,b)=>a.priority-b.priority || a.rank-b.rank || a.distance-b.distance || a.record.id.localeCompare(b.record.id,'en');
   function hitsAt(point) {
@@ -472,7 +530,7 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
     overlap=hitsAt(event.point);
     if (overlap.length>1) {
       ++generation; selected=null; highlight();
-      trail.length=0;overlapGroup='';enter('picker',false);recordHash(null);showPicker();
+      trail.length=0;overlapGroup='';enter('picker',false);setHash(null);showPicker();
     } else if (overlap.length) {trail.length=0;view=null;select(overlap[0].record.id,null,'map');}
     else clear();
   });
@@ -482,5 +540,15 @@ export async function mountFoundation(map,release,load,preferences={},persist=()
   narrow.addEventListener('change',legend);legend();
   refresh();
   $('#foundation-controls').hidden=false;
-  if (!fromHash() && !map) browse();
+  const form=$('#search-launch');
+  if (form.dataset.pending || launch.value) {
+    delete form.dataset.pending;
+    launchSearch();
+    return true;
+  }
+  const returning=performance.getEntriesByType('navigation')[0]?.type==='back_forward';
+  if (!returning && !location.hash && history.state?.tour) setHash(null);
+  const activated=fromHash(returning);
+  if (!activated && !map) browse();
+  return activated;
 }

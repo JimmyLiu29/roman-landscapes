@@ -94,7 +94,8 @@ def shipwrecks(package, source):
         cargo = by_wreck.get(row['Wreck ID'], []) if row['Wreck ID'] else []
         related = {'Amphorae (Wreck ID)': cargo, 'Site objects (objloc = locid)': by_location.get(row['locid'], []) if row['locid'] else []}
         _, detail = add(package, wreck_id(row), row['Wreck Name'] or row['Site Name'] or 'Unnamed wreck', source['id'], 'Shipwreck evidence', original, geometry,
-            related=related, aliases=[row['Site Name']], search_terms=' '.join([row['Country'], row['Other cargo'], *(r['Amphora type'] for r in cargo)]),
+            related=related, aliases=[v for v in (row['Site Name'], row['locid']) if v],
+            search_terms=' '.join([row['Country'], row['Other cargo'], *(r['Amphora type'] for r in cargo)]),
             summary={'Earliest date': row['Earliest Date'] or 'unknown', 'Latest date': row['Latest Date'] or 'unknown',
                      **{k: row[k] for k in ('Period','Dating comment','Sea area','Country','Region','Depth','Min depth','Max depth')},
                      'Cargo': '; '.join(k if row[k] in ('1','TRUE') else f'{k}: {row[k]}' for k in

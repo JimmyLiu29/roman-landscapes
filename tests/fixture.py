@@ -143,7 +143,9 @@ def build(out):
     for name,items in shards.items(): write(stage/name,items)
     for layer,items in layers.items():write(stage/(layer+'.geojson.gz'),dict(type='FeatureCollection',features=items))
     for name in ('land','ocean','coast','rivers','lakes'):
-        write(stage/(name+'.geojson'),dict(type='FeatureCollection',features=[]))
+        area = {'type':'Polygon', 'coordinates':[[[11,41],[12,41],[12,42],[11,41]]]}
+        feature = dict(type='Feature', properties={}, geometry=line if name in ('coast','rivers') else area)
+        write(stage/(name+'.geojson'),dict(type='FeatureCollection',features=[feature]))
     (stage/'relief.pmtiles').write_bytes(relief())
     write(stage/'catalog.json.gz',dict(schema=2,records=rows)); write(stage/'relations.json.gz',edges)
     physical=['natural-earth-'+k for k in ('relief','land','rivers','lakes')]

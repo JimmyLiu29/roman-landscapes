@@ -2,7 +2,7 @@
 import gzip
 import json
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 
 from foundation import ROOT, inside
 from atlas.fields import date_item, warnings
@@ -32,17 +32,21 @@ EVENT_ROLES = {'event-location', 'event-administrative-location', 'battle-near-t
 PERSON_ROLES = BIOGRAPHY | {'work-location', 'residence', *ROLE_NAMES}
 
 
-def time_item(prop, statement):
-    qualifiers = [{'property': p, 'snaks': snaks} for p, snaks in statement.get('qualifiers', {}).items()]
+def time_item(prop, statement, *, qualifier=None):
+    qualifiers = [] if qualifier is not None else [
+        {'property': p, 'snaks': snaks} for p, snaks in statement.get('qualifiers', {}).items()]
     rank = statement.get('rank', 'normal')
     basis = f'Wikidata statement ({rank} rank)'
     label = (EVENT_DATES | PERSON_DATES).get(prop, prop)
-    snak = statement['mainsnak']
+    snak = statement['mainsnak'] if qualifier is None else qualifier
+    if qualifier is not None:
+        label = 'Office ' + label.lower()
+        basis = f'Position held (P39), {prop} qualifier ({rank} rank)'
     if snak.get('snaktype', 'value') != 'value':
         display = 'Unknown source date' if snak['snaktype'] == 'somevalue' else 'No source date'
         return date_item(prop, snak, label=label, qualifiers=qualifiers, basis=basis,
                          display=display, statement_id=statement['id'])
-    v = value(statement)
+    v = snak['datavalue']['value']
     raw = v['time']
     year = int(raw.split('T')[0].lstrip('+-').split('-')[0]) * (-1 if raw.startswith('-') else 1)
     precision = v['precision']
@@ -63,6 +67,54 @@ def time_item(prop, statement):
 def time_statements(entity):
     return [(prop, s) for prop, claims in entity.get('claims', {}).items() for s in claims
             if s['mainsnak'].get('datatype') == 'time']
+
+
+def office_dates(entity):
+    """Keep each qualifier attached to the native position statement."""
+    return [time_item(prop, claim, qualifier=snak)
+            for claim in statements(entity, 'P39')
+            for prop in ('P585', 'P580', 'P582')
+            for snak in claim.get('qualifiers', {}).get(prop, [])]
+
+
+def headline_dates(dates, claims):
+    """Select one reading per property for both card and catalog, retaining all alternatives."""
+    choices = {}
+    for item, (prop, claim) in zip(dates, claims, strict=True):
+        rank = claim['rank']
+        value_known = claim['mainsnak']['snaktype'] == 'value'
+        priority = (rank != 'deprecated', value_known, rank == 'preferred')
+        if prop not in choices or priority > choices[prop][0]:
+            prefix = 'Deprecated: ' if rank == 'deprecated' else ''
+            choices[prop] = priority, item['label'], prefix + item['display']
+    summary = {label: display for _, label, display in choices.values()}
+    # Do not put a deprecated life date alongside a current one as if both had equal standing.
+    current = {label: display for priority, label, display in choices.values() if priority[0]}
+    life = [current[k] for k in ('Birth', 'Death') if k in current]
+    if len(life) == 2:
+        preview = ' – '.join(life)
+    elif current:
+        key = next((k for k in ('Birth', 'Death') if k in current), next(iter(current)))
+        preview = f'{key}: {current[key]}'
+    else:
+        preview = next(iter(summary.values()), '')
+    return summary, preview
+
+
+def containment_ids(link, entities, destinations):
+    route = link.get('via', '').split('/')
+    if not route[0].startswith('Q'):
+        return
+    for i in range(0, len(route) - 1, 2):
+        qid, prop = route[i:i+2]
+        if prop == 'P1584':
+            break  # The terminal identifier statement is already on the link.
+        assert prop in ('P131', 'P361')
+        end = route[i+2]
+        targets = {end} if end.startswith('Q') else destinations[link['node'], end]
+        matches = [s['id'] for s in statements(entities[qid], prop) if value(s)['id'] in targets]
+        assert matches, f"Unsupported containment step in {link['via']} for {link['node']}"
+        yield from matches
 
 
 def read_inputs(source):
@@ -88,9 +140,11 @@ def build_history(package, sources):
     statement_index = {s['id']: {'Entity': q, 'Revision': e['lastrevid'], 'Property': prop, 'Statement': s}
                        for q, e in entities.items() for prop, claims in e.get('claims', {}).items() for s in claims}
     crosswalks = {(c['entity'], c['node']): c for c in selection['town_crosswalks']}
+    destinations = defaultdict(set)
 
     # Follow reviewed town identities and source Pleiades identifiers only.
     for c in selection['town_crosswalks']:
+        destinations[c['node'], c['role']].add(c['entity'])
         if c['role'] != 'documented-town-correspondence' or not c['node'].startswith('hanson:'):
             continue
         for stmt in statements(entities[c['entity']], 'P1584'):
@@ -101,6 +155,7 @@ def build_history(package, sources):
                     if end not in item:
                         item.append(end)
     labels = json.loads((ROOT / 'data/wikidata/statement-labels.json').read_text())
+    labels.update(P361='part of', P39='position held')
     labels.update({q:e['labels']['en']['value'] for q,e in entities.items() if e.get('labels',{}).get('en')})
 
     def evidence(link):
@@ -109,10 +164,10 @@ def build_history(package, sources):
         if event:
             for s in statements(entities[event], 'P276') + statements(entities[event], 'P131'):
                 ids.add(s['id'])
-        # Preserve containment statements for identifier paths, including qualifiers.
-        for q in set(re.findall(r'\bQ\d+\b', link.get('via', ''))):
-            for s in statements(entities[q], 'P131'):
-                ids.add(s['id'])
+        ids.update(containment_ids(link, entities, destinations))
+        # Retain the original administrative context alongside the exact reviewed hops.
+        for qid in set(re.findall(r'\bQ\d+\b', link.get('via', ''))):
+            ids.update(s['id'] for s in statements(entities[qid], 'P131'))
         return [statement_index[s] for s in sorted(ids)]
 
     counts = Counter(); nodes = set(); modes = Counter(); cohorts = Counter(); relations_count = Counter()
@@ -161,14 +216,18 @@ def build_history(package, sources):
                 'Frozen Wikidata revision': e['lastrevid']}
             native_dates = time_statements(e)
             dates = [time_item(p, s) for p, s in native_dates]
-            if not dates and row['period'] != 'event-associated':
+            offices = office_dates(e) if kind == 'people' else []
+            if offices:
+                checked.extend(statement_index[key]['Statement'] for key in
+                               sorted({item['statement_id'] for item in offices}))
+                evidence_text = 'Qualified dates on position held (P39) statements'
+                summary['Period evidence'] = (summary['Period evidence'] + ' and qualified office dates (P39)'
+                                              if dates or row['period'] == 'event-associated' else evidence_text)
+            elif not dates and row['period'] != 'event-associated':
                 summary['Period evidence'] = 'Reviewed contextual association; no native date statement'
             checked.extend(s for _, s in native_dates)
-            for item, (_, claim) in zip(dates, native_dates):
-                if claim['rank'] == 'deprecated' or claim['mainsnak']['snaktype'] != 'value':
-                    continue
-                heading = item['label']
-                summary[heading] = ' / '.join(filter(None, (summary.get(heading), item['display'])))
+            readings, preview = headline_dates(dates, native_dates)
+            summary.update(readings)
             if kind == 'people':
                 cohorts['activity'] += 'people' in geometries
                 cohorts['biography'] += 'people-biography' in geometries
@@ -183,11 +242,14 @@ def build_history(package, sources):
                 notes=['Dates and town associations follow source evidence; this is not a complete chronology or an importance ranking.',
                        'Work, residence, participation and command are activity associations. Birth, death and burial are shown separately; command does not establish personal presence.' if kind == 'people' else 'A town association is not an exact event coordinate.',
                        'Resolved life or event dates do not date every association or show that every office preceded 565 CE. Source precision, alternative dates, qualifiers and references remain available.'])
+            record['meta'] = preview
             if kind == 'events':
                 geometries = {'events': geometry}
             detail['occurrences'] = {layer: {'geometry': geom, 'position_basis': mode}
                                      for layer, geom in geometries.items()}
             detail['dates'] = dates
+            if offices:
+                detail['office_dates'] = offices
             detail['source_url'] = f"https://www.wikidata.org/w/index.php?title={q}&oldid={e['lastrevid']}"
             detail['history_links'] = links
             detail['history_selection'] = {k: row[k] for k in ['period', 'scope_path', 'classification_basis']}
@@ -211,7 +273,9 @@ def build_history(package, sources):
                                         association_statement=association, date_statements=date_claims,
                                         dates=[time_item(p, s) for p, claims in date_claims.items() for s in claims]))
                 detail['dated_supporting_events'] = support
-            evidence_ids = set(re.findall(r'"([PQ]\d+)"', json.dumps([dates, links, detail.get('dated_supporting_events', [])])))
+            evidence_ids = set(re.findall(r'"([PQ]\d+)"', json.dumps([dates, offices, links, detail.get('dated_supporting_events', [])])))
+            if offices:
+                evidence_ids.update(value(s)['id'] for s in statements(e, 'P39'))
             detail['statement_labels'] = {key: labels[key] for key in evidence_ids if key in labels}
             assert all(key in labels for key in evidence_ids if key.startswith('P'))
             codes = ['wikidata_dating_scope_limit']

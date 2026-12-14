@@ -2,6 +2,7 @@
 from contextlib import chdir
 import copy
 import csv
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -58,6 +59,59 @@ class AtlasTests(unittest.TestCase):
             path.write_bytes(b'Unrelated synthetic workbook')
             with self.assertRaisesRegex(AssertionError,'column repair'):
                 economy.wreck_rows({'path':str(path),'sha256':'eaf55526903599c0ef4ca10bc34daf942317f24649f6a253ab8b56876338bc2c'})
+
+    def test_wreck_site_keys(self):
+        from collections import defaultdict
+        from unittest.mock import Mock
+        package = Mock()
+        package.add.side_effect = lambda *args, **kwargs: ({}, {})
+        rows = [defaultdict(str, {'locid':site, 'Wreck ID':str(i), 'Site Name':'Bay'})
+                for i, site in enumerate(('1384', '1384', ''), 1)]
+        with patch.object(economy, 'wreck_rows', return_value=(
+                {'Amphorae':[], 'Shipwreck Objects':[]}, rows, {})), \
+                patch.object(economy, 'table_rows', return_value=[]):
+            economy.shipwrecks(package, {'id':'oxford-shipwrecks'})
+        self.assertEqual([call.kwargs['aliases'] for call in package.add.call_args_list[:3]],
+                         [['Bay', '1384'], ['Bay', '1384'], ['Bay']])
+
+    def test_exact_containment(self):
+        def claim(target, rank='normal'):
+            return dict(id='claim-' + target, rank=rank,
+                        mainsnak=dict(snaktype='value', datavalue=dict(value=dict(id=target))))
+        entities = {'Q1':{'claims':{'P361':[claim('Q2'), claim('Q4')]}},
+                    'Q2':{'claims':{'P131':[claim('Q3'), claim('Q5')]}}}
+        link = {'via':'Q1/P361/Q2/P131/documented-town-correspondence', 'node':'town'}
+        crosswalk = {('town', 'documented-town-correspondence'):{'Q3'}}
+        self.assertEqual(list(history.containment_ids(link, entities, crosswalk)), ['claim-Q2', 'claim-Q3'])
+        entities['Q1']['claims']['P361'][0]['rank'] = 'deprecated'
+        with self.assertRaisesRegex(AssertionError, 'Unsupported containment'):
+            list(history.containment_ids(link, entities, crosswalk))
+
+    def test_chronology_rank_and_office_qualifiers(self):
+        def date(year):
+            return dict(datatype='time', snaktype='value', datavalue={'value':{
+                'time':f'+{year:04}-00-00T00:00:00Z', 'precision':9,
+                'calendarmodel':'http://www.wikidata.org/entity/Q1985786'}})
+        claims = [('P569', dict(id=str(i), rank=rank, mainsnak=snak)) for i, (rank, snak) in
+                  enumerate([('deprecated', date(41)), ('normal', date(39)), ('preferred', date(38))])]
+        dates = [history.time_item(prop, claim) for prop, claim in claims]
+        for n, expected in enumerate(('Deprecated: 41 CE', '39 CE', '38 CE'), 1):
+            summary, preview = history.headline_dates(dates[:n], claims[:n])
+            self.assertEqual(summary['Birth'], expected)
+            self.assertIn(expected, preview)
+        unknown = dict(id='unknown', rank='normal', mainsnak={'snaktype':'somevalue'})
+        self.assertIn('Unknown', history.headline_dates(
+            [history.time_item('P569', unknown)], [('P569', unknown)])[1])
+        office = dict(id='office', rank='normal', mainsnak={'snaktype':'value'},
+                      qualifiers={'P585':[date(448)], 'P580':[date(447)], 'P582':[date(449)]})
+        person = {'claims':{'P39':[office, dict(office, rank='deprecated')]}}
+        self.assertFalse(history.time_statements(person))
+        items = history.office_dates(person)
+        self.assertEqual([item['year'] for item in items], [448, 447, 449])
+        for item in items:
+            self.assertEqual((item['calendar'], item['precision'], item['statement_id']),
+                             ('Julian', 9, 'office'))
+            self.assertTrue(item['label'].startswith('Office '))
 
     def test_field_modes(self):
         for text in ('re<p>ublica','Ptolem<a>ios','<a>ugusti','<i>mp(erator)','q<u>i','A &amp; B','a\n b'):
@@ -165,8 +219,31 @@ class AtlasTests(unittest.TestCase):
         release = json.loads((ROOT / 'dist/release.json').read_bytes())
         self.assertEqual(release['app_schema'], 2)
         self.assertRegex(release['id'], r'^atlas-[a-f0-9]{16}$')
-        self.assertEqual(release['id'], 'atlas-eae038187ca1c8d6')
+        self.assertEqual(release['id'], 'atlas-ec54a6ce1149e1cc')
         self.assertEqual(len(release['files']), 433)
+        pack = ROOT / 'dist/packs' / release['id']
+        with gzip.open(pack / 'catalog.json.gz') as f:
+            records = {r['id']: r for r in json.load(f)['records']}
+
+        def detail(key):
+            with gzip.open(pack / records[key]['detail']) as f:
+                return json.load(f)[key]
+
+        guide = (ROOT/'web/guide.html').read_text()
+        roma = detail('hanson:Hanson2016_992')['tables']
+        area, = roma['Areas']
+        self.assertEqual((area['source_row'], area['Area'], area['Estimate Basis']),
+                         (612, '1783', 'Fourteen Augustan regions'))
+        self.assertEqual((len(roma['Civic Status']), len(roma['Monuments'])), (2, 236))
+        self.assertIn('1,783 ha', guide)
+        for wreck, site, cargo, amphorae, finds in [(69, '875', True, 3, 8), (8023, '1715', False, 0, 1)]:
+            key = f'shipwrecks:wreck:{wreck}'
+            item = detail(key)
+            self.assertIn(f'/#record=shipwrecks%3Awreck%3A{wreck}"', guide)
+            self.assertIn(site, records[key]['aliases'])
+            self.assertEqual(bool(dict(item['summary']).get('Cargo')), cargo)
+            self.assertEqual(len(item['tables']['Amphorae (Wreck ID)']), amphorae)
+            self.assertEqual(len(item['tables']['Site objects (objloc = locid)']), finds)
 
     def test_guide_markup_and_links(self):
         from render_docs import article, inline
@@ -178,5 +255,16 @@ class AtlasTests(unittest.TestCase):
         for unsupported in ('# Other heading', '> Quote', '```', '| ID | Label |'):
             with self.subTest(unsupported=unsupported), self.assertRaises(ValueError):
                 article('example','## Guide\n### Places\n'+unsupported)
-        with self.assertRaises(ValueError):
-            inline('[Source](file:///tmp/sample)')
+        for link in ('/#record=itinere%3A1', '/#tour=main-roads', '/#archive=oxford-water',
+                     '/guide.html', '/methods.html#about', '/guide.html#user-guide-chapter-2'):
+            self.assertEqual(inline(f'[*Open*]({link})'), f'<a href="{link}"><em>Open</em></a>')
+        for link in ('file:///tmp/sample', 'javascript:alert', 'guide.html', '//example.org', '/other.html',
+                     '/guide.html?x', '/methods.html#', '/#tour=bad name', '/#a&b', '/#a/b', '/#', 'https://',
+                     'https://example.org:incorrect/path', 'https://example.org:8000000/',
+                     'https://example.org:0/', 'https://example.org:/', 'http://bad%20host/',
+                     'https://example.org\\folder', 'https://a..b/', 'https://domain-.org/',
+                     'https://-invalid.org/', 'https://999.1.1.1/', 'https://[::1]bad/'):
+            with self.subTest(link=link), self.assertRaises(ValueError):
+                inline(f'[Source]({link})')
+        for link in ('https://example.org:1/', 'http://127.0.0.1:65535/', 'https://[::1]:443/'):
+            self.assertIn('target="_blank" rel="noopener noreferrer"', inline(f'[Source]({link})'))

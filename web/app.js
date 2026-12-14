@@ -6,6 +6,15 @@ import { activeRelease, downloadRelease, fileHash, localFile, readState, recover
 
 maplibregl.setWorkerUrl('/vendor/maplibre-gl/maplibre-gl-worker.mjs');
 const $ = selector => document.querySelector(selector);
+// A reader can submit while the catalog is still downloading.
+const launcher = $('#search-launch');
+const queueSearch = event => {
+  event.preventDefault();
+  launcher.dataset.pending = 'true';
+};
+launcher.onsubmit = queueSearch;
+$('#query-launch').oninput = queueSearch;
+launcher.querySelector('button').disabled = false;
 const mission = $('#mission-dialog');
 const missionButton = $('#open-mission');
 const seenKey = 'roman_landscapes_mission_seen_v1';
@@ -35,6 +44,20 @@ const viewBounds = [[-27, 8], [65, 67]];
 const naturalCredit = '<a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer">Natural Earth</a>';
 const region = [[-17, 15], [55, 63]];
 
+// MapLibre constrains the whole viewport to maxBounds. Extend only the camera
+// margins needed for a padded overview, leaving the raster tile bounds intact.
+function cameraBounds() {
+  const {clientWidth:width, clientHeight:height} = $('#map');
+  const [sw, ne] = region.map(point => maplibregl.MercatorCoordinate.fromLngLat(point));
+  const scale = Math.max((ne.x-sw.x)/Math.max(1,width-32), (sw.y-ne.y)/Math.max(1,height-32));
+  const x = (sw.x+ne.x)/2, y = (sw.y+ne.y)/2;
+  const dx = (width/2+1)*scale, dy = (height/2+1)*scale;
+  const low = new maplibregl.MercatorCoordinate(x-dx,y+dy).toLngLat();
+  const high = new maplibregl.MercatorCoordinate(x+dx,y-dy).toLngLat();
+  return [[Math.max(-180,Math.min(viewBounds[0][0],low.lng)), Math.max(-85,Math.min(viewBounds[0][1],low.lat))],
+    [Math.min(180,Math.max(viewBounds[1][0],high.lng)), Math.min(85,Math.max(viewBounds[1][1],high.lat))]];
+}
+
 function status(message, error = false) {
   $('#storage-status').textContent = message;
   $('#storage-status').dataset.error = error;
@@ -53,7 +76,14 @@ function mode(value) {
 
 async function content(name) {
   const file = release.files.find(entry => entry.path.endsWith('/' + name));
-  if (saved) return localFile(saved, file);
+  if (saved) {
+    const current = saved;
+    try { return await localFile(current, file); }
+    catch (cause) {
+      if (saved === current) await showDamagedPackage();
+      throw new Error(damagedNotice, {cause});
+    }
+  }
   const response = await fetch('/' + file.path);
   if (response.status === 404) {
     if (name.startsWith('details-')) void registration?.update().catch(() => {});
@@ -102,7 +132,7 @@ function recoverShell() {
 }
 
 async function mountRecords(sources) {
-  await mountFoundation(map,release,async name => {
+  return mountFoundation(map,release,async name => {
     if (repair) throw new Error(damagedNotice);
     try {
       const file=await content(name);
@@ -131,9 +161,7 @@ async function render() {
   }
   probe.getExtension('WEBGL_lose_context')?.loseContext();
 
-  let reliefFile=await content('relief.pmtiles');
-  // Keep the live raster readable during a replacement or removal in another tab.
-  if (saved) reliefFile=new File([await reliefFile.arrayBuffer()],reliefFile.name);
+  const reliefFile=await content('relief.pmtiles');
   const source = new pmtiles.FileSource(reliefFile);
   protocol.add(new pmtiles.PMTiles(source));
   const [land, rivers, lakes, ocean] = await Promise.all(
@@ -144,14 +172,15 @@ async function render() {
   const visibility = natural ? 'visible' : 'none';
   map = new maplibregl.Map({
     container: 'map', bounds: region, fitBoundsOptions: { padding: 16 }, minZoom: 1, maxZoom: 7,
-    maxBounds: viewBounds,
+    maxBounds: cameraBounds(),
     renderWorldCopies: false, attributionControl: false, fadeDuration: 0, dragRotate: false, pitchWithRotate: false, maxPitch: 0,
     style: {
       version: 8,
       sources: {
         land: { type: 'geojson', data: land, attribution: naturalCredit }, coast: {type:'geojson', data:coast}, ocean: { type: 'geojson', data: ocean },
         lakes: { type: 'geojson', data: lakes }, rivers: { type: 'geojson', data: rivers },
-        relief: { type: 'raster', url: `pmtiles://${source.getKey()}`, tileSize: 256,
+        relief: { type: 'raster', url: `pmtiles://${source.getKey()}`, tileSize: 256, bounds:viewBounds.flat(),
+          minzoom:release.tile_zoom[0], maxzoom:release.tile_zoom[1],
           attribution: naturalCredit }
       },
       layers: [
@@ -173,6 +202,7 @@ async function render() {
     $('#coordinates').textContent = `${Math.abs(lng).toFixed(2)}°${lng < 0 ? 'W' : 'E'}  ${Math.abs(lat).toFixed(2)}°${lat < 0 ? 'S' : 'N'}  ·  z${map.getZoom().toFixed(2)}`;
   }
   map.on('move', coordinates);
+  map.on('resize', () => map.setMaxBounds(cameraBounds()));
   let mapErrorSinceIdle = false;
   map.on('error', event => {
     mapErrorSinceIdle = true;
@@ -182,17 +212,21 @@ async function render() {
   });
   await new Promise(resolve => map.once('load',resolve));
   mode(natural ? 'natural' : 'simple');
-  await mountRecords(sources);
+  const deepLink = await mountRecords(sources);
   const ready = () => {
     if (!mapErrorSinceIdle && !repair) $('#map-error').hidden = true;
     $('#map').dataset.ready = String($('#map-error').hidden);
     mapErrorSinceIdle = false;
   };
-  if (!missionSeen && !mission.open && !$('#workspace').open && !mapErrorSinceIdle) showMission();
+  if (!deepLink && !missionSeen && !mission.open && !$('#workspace').open && !mapErrorSinceIdle) showMission();
   map.on('idle',ready);
   if (map.loaded()) ready();
   $('#reset').disabled=false; coordinates();
-  $('#reset').onclick = () => map.fitBounds(region, { padding: 16, duration: 0, bearing: 0 });
+  $('#reset').onclick = () => {
+    map.resize().setMaxBounds(cameraBounds());
+    map.fitBounds(region, { padding: 16, duration: 0, bearing: 0 });
+    if (matchMedia('(max-width:740px)').matches) $('.map-panel').scrollIntoView({block:'start'});
+  };
 }
 
 function size(bytes) {
@@ -212,6 +246,45 @@ for (const radio of document.querySelectorAll('[name=mode]')) {
 }
 $('#cancel').onclick = () => abort?.abort();
 
+const installFailure = 'Offline preparation failed. Reconnect and reload the page to retry.';
+const incompleteShell = 'Offline pages or application files are missing. Reconnect and select Verify saved maps, or reload the updated atlas.';
+function installedWorker() {
+  if (registration.active?.state === 'activated') return Promise.resolve(registration.active);
+  return new Promise((resolve, reject) => {
+    const worker = registration.installing || registration.waiting || registration.active;
+    const finish = active => {
+      clearTimeout(timer);
+      worker?.removeEventListener('statechange', changed);
+      if (active) resolve(active);
+      else reject(new Error(installFailure));
+    };
+    function changed() {
+      if (!worker || worker.state === 'redundant') finish(null);
+      else if (worker.state === 'activated') finish(worker);
+    }
+    const timer = setTimeout(() => finish(null), 15000);
+    worker?.addEventListener('statechange', changed);
+    changed();
+  });
+}
+
+async function verifyShell() {
+  const worker = await installedWorker();
+  const {port1, port2} = new MessageChannel();
+  let timer;
+  try {
+    await new Promise((resolve, reject) => {
+      const unavailable = () => reject(new Error(incompleteShell));
+      timer = setTimeout(unavailable, 15000);
+      port1.onmessage = ({data}) => data?.complete ? resolve() : unavailable();
+      worker.postMessage({type:'check-shell', repair:navigator.onLine}, [port2]);
+    });
+  } finally {
+    clearTimeout(timer);
+    port1.close();
+  }
+}
+
 async function transfer(manifest, update) {
   abort = new AbortController();
   $('#cancel').hidden = $('#progress').hidden = false;
@@ -226,6 +299,7 @@ async function transfer(manifest, update) {
   repair=false; release=saved;
   hasStoredContent = true;
   packageControls();
+  await verifyShell();
   status('The complete offline atlas is verified and ready offline.' + (persistent===false ? ' The browser may evict offline data under storage pressure.' : ''));
   if (shouldReload) location.reload();
 }
@@ -253,7 +327,8 @@ $('#download').onclick = () => runAction(async () => {
     await showDamagedPackage();
     return;
   }
-  status('All saved map files passed SHA-256 verification.');
+  await verifyShell();
+  status('All saved map files passed SHA-256 verification. All offline pages and application files are present.');
 });
 $('#update-maps').onclick = () => runAction(()=>transfer(latest, true));
 
@@ -269,6 +344,8 @@ async function showDamagedPackage() {
   repair = true;
   saved = null;
   latest = null;
+  status(damagedNotice, true);
+  $('#download').disabled = true;
   const candidate = await networkManifest();
   if (candidate) {
     try { latest = validateManifest(candidate); } catch { /* The offered release cannot repair this package. */ }
@@ -335,12 +412,13 @@ async function checkForUpdate() {
 }
 
 async function start() {
+  status('Preparing offline access…');
   try {
     registration = await navigator.serviceWorker.register('/sw.js');
     const check = () => { $('#update-app').hidden = !registration.waiting; };
     const watch = () => { registration.installing?.addEventListener('statechange',check); check(); };
     registration.addEventListener('updatefound',watch); watch();
-  } catch { /* The online atlas also works without a service worker. */ }
+  } catch { status('serviceWorker' in navigator ? installFailure : 'Offline storage is unavailable in this browser.', true); }
   try { await recoverDownloads(); } catch { /* A concurrent transfer owns its staging directory. */ }
   hasStoredContent=await storedContentStatus().catch(()=>false);
   packageControls();
@@ -348,7 +426,7 @@ async function start() {
   if (legacy) {
     const candidate=await networkManifest();
     if (!candidate) {
-      status('The saved offline package is from an earlier schema (v0.1). Reconnect to upgrade to the v0.2 atlas.',true);
+      status('The saved offline package is from an earlier schema (v0.1). Reconnect and reload to upgrade to the current offline atlas package.',true);
       return;
     }
     release=validateManifest(candidate);
@@ -376,16 +454,21 @@ async function start() {
     }
     throw error;
   }
+  if (repair) return;
   if (saved && navigator.onLine) void checkForUpdate();
   if (registration) {
-    await navigator.serviceWorker.ready;
+    try { await installedWorker(); }
+    catch { status(installFailure, true); return; }
     $('#download').disabled=false;
+    try { await verifyShell(); }
+    catch (error) { status(error.message, true); return; }
+    if (repair || abort) return;
     status(saved ? 'Saved maps are ready offline.' : 'Save the full atlas for use without a connection.');
-    if (legacy) status('A previous v0.1 offline package is stored. Select Enable offline use to save the complete v0.2 atlas ('+(release.bytes/1048576).toFixed(1)+' MiB).');
+    if (legacy) status('A previous v0.1 offline package is stored. Select Enable offline use to save the current offline atlas package ('+release.id+', '+size(release.bytes)+').');
     if (saved && await navigator.storage.persisted?.()===false) {
       status('Saved maps are ready offline. The browser may evict offline data under storage pressure.');
     }
-  } else status('Offline storage is unavailable in this browser.',true);
+  }
 }
 
 start().catch(error => {
