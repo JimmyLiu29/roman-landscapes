@@ -9,7 +9,7 @@ const coastal = ['==',['get','t'],'coastal'];
 const crossing = (overseas,slowover,ferryValue) =>
   ['match',['get','t'],'overseas',overseas,'slowover',slowover,ferryValue];
 const auto = {id:'auto',label:'Auto by zoom'};
-const town = circle('settlements','#883d39',scale(
+const town = circle('settlements','#2b303a',scale(
   3,ranked(4.2,2.5,1.9,1.4),5,ranked(5.4,3.8,2.8,2.1),7,ranked(6.8,5,3.8,2.8)),0);
 town.paint['circle-stroke-width']=scale(
   3,ranked(0.75,0.5,0.35,0.25),5,ranked(1.1,0.8,0.55,0.35),7,ranked(1.6,1.1,0.75,0.5));
@@ -59,7 +59,7 @@ const groups = [
     ['economy','Economic evidence','#e69f00',3.5],
     ['people-biography','People: birth, death & burial','#cc79a7',5.5],
     ['people','People: activity & events','#332288',3.5],
-    ['events','Historical events','#d55e00',4.5]
+    ['events','Historical events','#4d6b2a',4.5]
   ].map(([id,title,color,radius])=>({
     id,title,sources:[{id,styles:[circle(id,color,radius,0)]}],legend:[[id,title]]
   }))

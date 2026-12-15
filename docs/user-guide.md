@@ -10,7 +10,7 @@ Try following the Italian coast on **Natural**, with shaded mountain relief, 318
 
 #### Step 2 — Turn on layers and open Options
 
-Three layers start checked in v0.3.1. **Settlements** covers 1,388 towns and cities, **Terrestrial roads** covers 14,769 segments and **Maritime routes** covers 584 routes. With **Auto by zoom**, more features appear as you zoom in. The numbers beside the switches reflect the current filters.
+Three layers start checked in v0.3.2. **Settlements** covers 1,388 towns and cities, **Terrestrial roads** covers 14,769 segments and **Maritime routes** covers 584 routes. With **Auto by zoom**, more features appear as you zoom in. The numbers beside the switches reflect the current filters.
 
 Four layers start unchecked to keep the opening map readable. Check **Economic evidence** for 3,277 mapped sites, **Historical events** for 324 events, **People: activity & events** for 414 people or **People: birth, death & burial** for 944 people. On a phone, scroll below the map to find the switches.
 
@@ -81,11 +81,11 @@ Begin with all 3,277 mapped economic sites. Use **Economic evidence → Options*
 | Major city names | Hide or restore labels while keeping settlement points in view. |
 | Map layers and Options | Check a layer to show it. Expand Options for filters. The legend follows your choices. |
 | Archives and Offline maps | Browse documents in source order or save the complete atlas on this device. |
-| Red city circles | Size follows the source rank. Rank 1 is largest. The smallest symbol groups ranks 4–5 and unranked places. |
+| Charcoal city circles | Size follows the source rank. Rank 1 is largest. The smallest symbol groups ranks 4–5 and unranked places. |
 | Brown roads | Dark solid lines are certain and lighter solid lines are conjectured. Dashes mark hypothetical roads or gray-brown temporary ferry connectors. |
 | Blue sea lanes | Thin solid lines follow coastal routes. Dashed lines mark open-sea and ferry crossings. Lighter dashes show slow open-sea routes. Teal dots mark ports. |
 | Economic points | Orange marks mines, deep blue shipwrecks, light blue amphorae, green oil and wine production and gray fiscal records. |
-| Historical points | Orange-red marks events, indigo activity and pink birth, death or burial. |
+| Historical points | Laurel green marks events, indigo activity and rose-mauve birth, death or burial. |
 | Keyboard | Use `Tab` to move between controls, `Enter` or `Space` to activate them, and the arrow keys to pan with the map focused. Use `Escape` to close a dialog or clear the selection. |
 | Copy link | Open a record and copy its permanent `#record=...` address. It opens that record directly. |
 | Cite this source | At the bottom of the record, take the source citation and retain the native ID alongside your link. Check the [source terms](/methods.html#sources) before reusing material. |
