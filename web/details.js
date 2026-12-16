@@ -34,7 +34,6 @@ function fields(row, noteFor=()=>null) {
   return dl;
 }
 function annotation(d,key,value) {
-  if (key.includes('drword') && value.includes('?')) return "corrupted '?' in source CSV";
   if (key.toLowerCase()==='capacity' && {'raad:southampton:10':'44359','raad:southampton:157':'44266',
     'raad:southampton:158':'44392','raad:southampton:164':'44492'}[d.id]===value) return 'anomalous Excel date serial in source';
   return null;
@@ -455,7 +454,9 @@ export function renderDetail(record,d,neighbors,select,focusRow,sourcesById,brow
   original.className='original-source';
   original.ontoggle=()=>{
     if (!original.open || original.children.length>1) return;
-    const payload=d.native.BibTeX ?? JSON.stringify({native:d.native,tables:d.tables,native_crs:d.native_crs,native_geometry:d.native_geometry},null,2);
+    // The word snapshot does not supply the missing quotation in this description.
+    const native=d.id==='water:row:465' ? {...d.native,drdescr:Object.fromEntries(d.summary).Description} : d.native;
+    const payload=native.BibTeX ?? JSON.stringify({native,tables:d.tables,native_crs:d.native_crs,native_geometry:d.native_geometry},null,2);
     original.append(element('pre',payload));
   };
   root.append(original);

@@ -270,7 +270,19 @@ export async function siteCases(page,{test,rows,edges,detail,fixture,release,sho
         assert(await body.getByText('(anomalous Excel serial in source)',{exact:true}).isVisible());
       }
       if (d.render_kind==='economy_press_group') data.presses+=Number(d.native.presses||0);
-      if (d.warnings?.some(w=>w.code==='water_lost_greek')) data.water++;
+      if (r.source==='oxford-water') {
+        assert(!d.warnings?.some(w=>w.code==='water_lost_greek'),r.id);
+        assert(!JSON.stringify(d.summary || []).includes('?'),r.id);
+        if (d.render_kind==='economy_water_reference') {
+          assert(d.warnings.some(w=>w.code==='water_archive_only'),r.id);
+          assert.match(d.native.drword,/\p{Script=Greek}/u,r.id);
+          assert(!d.native.drword.includes('?'),r.id);
+          const greek=Object.fromEntries(d.summary)['Greek word (drword)'];
+          assert.equal(greek,d.native.drword.trim().replace(/\s+/g,' '),r.id);
+          if (!fixture) assert(r.meta.startsWith(greek+' · ') && r.aliases.includes(greek) && r.search_terms.includes(greek),r.id);
+          data.water++;
+        }
+      }
     }
     if (!fixture) assert.deepEqual(data,{amphorae:887,objects:2544,presses:760,regnal:[2584,2607,3446],normalized:[5,6],water:622});
     const economic=await page.evaluate(async()=>(await window.atlasTestMap.getSource('economy').getData()).features.map(f=>f.properties.category));
@@ -489,7 +501,29 @@ export async function workspaceCases(page,{test,rows,fixture,shot,detail}) {
         await wreck.waitFor();
       }
       await openRecord(page,'mines:1');assert.match(await panel.innerText(),/bronze tablets/i);
-      for (const [id,pattern] of [['water:row:10',/corrupted.*source CSV/],['karanis:transaction:2584',/anomalous Excel serial/],
+      for (const [id,word] of [['water:row:2','ὑδροπάροχος'],['water:row:10','κηλώνειον'],['water:row:465','κηλώνειον']]) {
+        await openRecord(page,id);
+        assert(await panel.locator('.record-primary').getByText(word,{exact:true}).isVisible());
+        assert.equal(await panel.locator('.cell-note').count(),0);
+        await panel.locator('.original-source summary').click();
+        const raw=await panel.locator('.original-source pre').innerText();
+        assert.equal(JSON.parse(raw).native.drword,word);
+        assert(!raw.includes('?'));
+        if (id==='water:row:10') await shot(page,'water-greek-original');
+        if (id==='water:row:465') assert.equal(JSON.parse(raw).native.drdescr,'irrigation. […]');
+      }
+      await searchWorkspace(page);
+      await page.locator('#search').fill('');
+      await page.locator('#search-source').selectOption('oxford-water');
+      assert.match(await page.locator('#search-results button').first().innerText(),/ὑδροπάροχος · Arsinoite Nome · Unspecified · water:row:2/);
+      await shot(page,'water-greek-archive');
+      for (const [query,word] of [['μηχανή','μηχανή'],['υδροπαροχος','ὑδροπάροχος'],['μηχανη','μηχανή'],['ὑδροπάροχος','ὑδροπάροχος']]) {
+        await page.locator('#search').fill(query);
+        const first=page.locator('#search-results button').first();
+        await first.filter({hasText:word+' · '}).waitFor();
+        assert.match(await first.getAttribute('data-record'),/^water:row:/);
+      }
+      for (const [id,pattern] of [['karanis:transaction:2584',/anomalous Excel serial/],
         ...[10,157,158,164].map(n=>['raad:southampton:'+n,/anomalous Excel date serial/])]) {
         await openRecord(page,id);assert.match(await panel.locator('.cell-note').first().innerText(),pattern);
       }

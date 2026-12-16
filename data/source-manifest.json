@@ -377,11 +377,22 @@
       "bytes": 70240,
       "retrieved": "2026-10-14",
       "limitations": [
-        "Archive only: 622 source references, with English classifications and native document place/area links; no map coordinates. All Greek drword cells contain source-export question marks. The damaged word text is retained and explicitly flagged; it is not a recovered transcription."
+        "Archive only: 622 source references, with polytonic Greek terms, English classifications, and native document place/area links; no map coordinates. Polytonic Greek drword readings are restored verbatim from the official OxREP v1.0 UTF-8 HTML table matching all 622 rows of the Latin-1 CSV export 1-to-1."
       ],
       "path": "data/raw/oxford-water/oxford-water.csv",
       "acquisition_mode": "pinned_local_snapshot",
-      "selection": "All rows of the retained bulk export. Unlocated records remain searchable; original granularity and fields are retained."
+      "selection": "All rows of the retained bulk export. Unlocated records remain searchable; original granularity and fields are retained.",
+      "assets": [
+        {
+          "role": "html-greek-words",
+          "acquisition_mode": "pinned_local_snapshot",
+          "url": "https://oxrep.classics.ox.ac.uk/databases/water_technology_database/",
+          "retrieved": "2026-12-15",
+          "path": "data/raw/oxford-water/oxford-water-html-words.json",
+          "bytes": 158055,
+          "sha256": "8cdc474610042b8e83e7042a9e563796da131d81bc0758b8ab22c25cd5025692"
+        }
+      ]
     },
     {
       "id": "wikidata-history",

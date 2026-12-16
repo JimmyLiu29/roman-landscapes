@@ -69,7 +69,11 @@ class Accounts:
             assert len(cols) == 2 and all(drachma_value(n[c]) == dict(d['summary']).get(c, '') for c in cols)
             assert ('karanis_regnal_42339' in codes) == (n['source_row'] in (2584,2607,3446)) == (n['transyear'] == '42339')
         elif k == 'economy_water_reference':
-            assert 'water_lost_greek' in codes and '?' in n['drword']
+            assert 'water_archive_only' in codes and '?' not in n['drword']
+            assert any('\u0370' <= ch <= '\u03ff' or '\u1f00' <= ch <= '\u1fff' for ch in n['drword'])
+            word = ' '.join(n['drword'].split())
+            assert dict(d['summary'])['Greek word (drword)'] == word
+            assert word in r['aliases'] and word in r['search_terms'] and r['meta'].startswith(word + ' · ')
             self.count['water_records'] += int(n['recs'])
         elif k.startswith('history_'):
             self.count['supported'] += bool(d.get('dated_supporting_events'))

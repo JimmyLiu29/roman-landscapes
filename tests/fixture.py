@@ -106,12 +106,15 @@ def build(out):
     relate('demo:site','pleiades:114765','economic_place')
     archives=[]
     for source,kind in [('oxford-karanis','karanis_transaction'),('oxford-quarries','quarry'),('oxford-water','water_reference')]:
-        notice=dict(code='water_lost_greek' if source=='oxford-water' else 'collection_limit',message='Demonstration source limitation.')
+        notice=dict(code='water_archive_only' if source=='oxford-water' else 'collection_limit',message='Demonstration source limitation.')
         archives.append(dict(id=source,label=source,record_count=27,anchor_id='karanis:archive' if source=='oxford-karanis' else None,
                              collection_notices=[notice],member_browse_mode='archive'))
         for i in range(27):
             _,d=add(source,'economy_'+kind,source+':demo:'+str(i),'Example '+str(100-i),aliases=['P.Mich. Demo' if i==0 else str(i)],
                     archive=True,summary={'Evidence':'Invented example'},warnings=[notice])
+            if kind=='water_reference':
+                word = ('ὑδροπάροχος', 'κηλώνειον', 'μηχανή')[i % 3]
+                d['native']['drword'] = d['summary']['Greek word (drword)'] = word
             if kind=='karanis_transaction':
                 d['summary'].update({'Corrected drachma A':'1','Corrected drachma B':'2'})
                 relate(d['id'],'karanis:archive','archive_member')

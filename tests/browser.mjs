@@ -77,7 +77,8 @@ async function capture(page,label) {
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.json':'application/json',
   '.css':'text/css','.webmanifest':'application/manifest+json','.png':'image/png'};
 let server,port,origin,serving=dist,context,update,override,missing,slowShell=false,shellSuffix='',oldRequests=0;
-const changedFiles = new Map();
+// Keep published package paths readable while the offered manifest changes.
+const revisedFiles = new Map();
 let fixtureTransfer;
 const rules=[];
 for (const line of (await readFile(path.join(dist,'_headers'),'utf8')).split('\n')) {
@@ -91,13 +92,14 @@ async function serve() {
     const pathname=new URL(req.url,'http://localhost').pathname;
     if (fixtureTransfer && pathname.startsWith('/packs/')) await fixtureTransfer;
     let rel=pathname==='/'?'index.html':pathname.slice(1);
-    if (update && rel.startsWith('packs/'+update.id+'/')) rel=rel.replace(update.id,base.id);
+    const revised=revisedFiles.get(pathname);
+    if (revised) rel=revised.path;
+    else if (update && rel.startsWith('packs/'+update.id+'/')) rel=rel.replace(update.id,base.id);
     const file=path.resolve(serving,rel);
     if (!file.startsWith(serving+path.sep) || pathname===missing) {if (pathname===missing) oldRequests++;res.writeHead(404).end();return;}
     try {
-      let bytes=await readFile(file);
+      let bytes=revised?.bytes ?? await readFile(file);
       if (pathname==='/release.json' && update) bytes=JSON.stringify(update);
-      if (changedFiles.has(pathname)) bytes=changedFiles.get(pathname);
       if (pathname===override?.path) bytes=override.bytes;
       if (pathname==='/sw.js' && shellSuffix) bytes=bytes.toString().replace(/atlas-shell-([a-f0-9]{16})/,'atlas-shell-$1'+shellSuffix);
       if (slowShell && pathname==='/style.css') await new Promise(resolve=>setTimeout(resolve,900));
@@ -265,6 +267,7 @@ async function rollback(page) {
 const oldRecord = 'shipwrecks:unmatched', newRecord = 'shipwrecks:revised-note';
 async function serveRevisedCatalog() {
   await prepareUpdate('revised');
+  for (const f of update.files) revisedFiles.set('/'+f.path,{path:f.path.replace(update.id,base.id)});
   const catalog = await readPack('catalog.json.gz');
   const row = catalog.records.find(r => r.id === oldRecord);
   const shard = await readPack(row.detail);
@@ -277,7 +280,7 @@ async function serveRevisedCatalog() {
     const bytes = gzipSync(JSON.stringify(data));
     update.bytes += bytes.length - entry.bytes;
     entry.bytes = bytes.length; entry.sha256 = createHash('sha256').update(bytes).digest('hex');
-    changedFiles.set('/'+entry.path,bytes);
+    revisedFiles.get('/'+entry.path).bytes=bytes;
   }
 }
 
@@ -315,7 +318,14 @@ async function repairAndRemove(page) {
   assert.notEqual(revised.dir,initial.dir);
   assert.deepEqual(revised.dirs,[revised.dir]);
   await assertRevisedCatalog(page);
-  changedFiles.clear(); update=null;
+  const published=update;
+  update=null;
+  for (const name of ['catalog.json.gz','relations.json.gz']) {
+    const file=published.files.find(f=>f.path.endsWith('/'+name));
+    const response=await fetch(origin+'/'+file.path);
+    assert.equal(response.status,200);
+    assert.equal(createHash('sha256').update(Buffer.from(await response.arrayBuffer())).digest('hex'),file.sha256);
+  }
   await clickAndReload(page,'#remove');
   const empty = await page.evaluate(async () => {
     const s=await import('/storage.js');
@@ -388,7 +398,7 @@ async function detailReload() {
   assert.equal(navigations,1);
   assert((await page.locator('#package-description').textContent()).startsWith(update.id));
   await assertRevisedCatalog(page);
-  await close(); missing=null; shellSuffix=''; slowShell=false; update=null; changedFiles.clear();
+  await close(); missing=null; shellSuffix=''; slowShell=false; update=null; revisedFiles.clear();
   return {clicks:1,navigations,newRecord};
 }
 
@@ -540,9 +550,12 @@ async function shellUpgrade(site) {
   });
   assert.equal(records,75223);
   await checkGuide(page);
+  await openRecord(page,'water:row:2');
+  const greek=page.locator('#record-content .record-primary').getByText('ὑδροπάροχος',{exact:true});
+  assert(await greek.isVisible());
   await openRecord(page,'hanson:Hanson2016_992');
   await close();await serve();
-  return {from:'v0.2.2',to:'v0.3.1',records,previous:before.id,release:after.id,
+  return {from:'v0.2.2',to:'v0.3.3',records,previous:before.id,release:after.id,offlineGreek:true,
     packRequests:requests.length,previousRetainedUntilUpdate:true,atomicReplacement:true,offlineGuide:true};
 }
 

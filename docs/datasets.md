@@ -1,6 +1,6 @@
 ## Dataset Guide
 
-The v0.3.2 catalog contains 75,223 records from 16 active sources, including 23,385 economic evidence records and 324 historical events. Of 1,208 people, 414 have activity or event locations and 944 have biographical locations. The groups overlap by 150 people, leaving 794 with biographical locations only. The historical links reach 383 town nodes. The complete offline package occupies 57,101,293 bytes (54.5 MiB / 57.10 MB).
+The v0.3.3 catalog contains 75,223 records from 16 active sources, including 23,385 economic evidence records and 324 historical events. Of 1,208 people, 414 have activity or event locations and 944 have biographical locations. The groups overlap by 150 people, leaving 794 with biographical locations only. The historical links reach 383 town nodes. The complete offline package occupies 57,106,792 bytes (54.5 MiB / 57.11 MB).
 
 ### 1. Physical Geography Base Maps — *Natural Earth* (`10m` Physical Vectors & Shaded Relief)
 
@@ -180,7 +180,9 @@ The archive brings together 622 documentary references to water-lifting technolo
 
 #### Reading the Evidence
 
-The retained Greek term column contains question marks. The atlas flags the affected readings and leaves reconstruction to a reader consulting the cited text. Document places carry no equipment coordinates.
+Polytonic Greek terms in `drword` come from the official OxREP v1.0 UTF-8 HTML table, restoring the Greek characters that the legacy Latin-1 CSV export replaced with question marks, while retaining standard papyrological brackets and abbreviations. Document places and areas carry no equipment coordinates.
+
+In English summaries, `[uncertain]` marks a tentative reading. In P.Tebt. II 342, line 19, `[…]` marks a gap in the description in both views. The Greek term itself reads κηλώνειον.
 
 ---
 

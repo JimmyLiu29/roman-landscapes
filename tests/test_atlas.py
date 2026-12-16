@@ -189,11 +189,46 @@ class AtlasTests(unittest.TestCase):
         stmt={'id':'s','mainsnak':{'datavalue':{'value':{'time':'+0000-01-01T00:00:00Z','precision':11,'calendarmodel':'Q1985786'}}}}
         self.assertEqual(history.time_item('P585',stmt)['display'],'0 (source value)')
 
-    def test_parallel_currency_fields_and_water_damage(self):
+    def test_parallel_currency_fields_and_water_notice(self):
         row={'Corrected into dr. decimals A':'12','Corrected into dr. decimals A [Z]':'3'}
         self.assertEqual(fields.corrected_drachma(row),row)
-        self.assertEqual(fields.clean_fields({'word':'?? <a>st'}),{'word':'?? <a>st'})
-        self.assertIn('water_lost_greek', model.NOTICES['economy_water_reference'])
+        self.assertEqual(fields.clean_fields({'word':'κυκλ(ευ   )'}), {'word':'κυκλ(ευ )'})
+        self.assertIn('water_archive_only', model.NOTICES['economy_water_reference'])
+
+    def test_water_companion_bijection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'words.json'
+            source = {'assets': [{'path': str(path)}]}
+            rows = [dict(source_row=i, docname='Doc  A', drline=str(i), drword='????(??   )')
+                    for i in range(2, 624)]
+            entries = [dict(source_row=i, docname='Doc A', drline=str(i),
+                            drword_greek_verbatim='κυκλ(ευ   )', drword_greek='κυκλ(ευ )')
+                       for i in range(2, 624)]
+            path.write_text(json.dumps({'records': entries[::-1]}))
+            self.assertEqual(economy.water_words(source, rows)[2], entries[0])
+            for change in (dict(source_row=3), dict(docname='B'), dict(drline='9'),
+                           dict(drword_greek_verbatim='κυκλ(ευ  )'), dict(drword_greek_verbatim='κυκλ(ε?   )'),
+                           dict(drword_greek='wrong')):
+                with self.subTest(change=change), self.assertRaises(AssertionError):
+                    path.write_text(json.dumps({'records': [{**entries[0], **change}, *entries[1:]]}))
+                    economy.water_words(source, rows)
+        self.assertEqual(economy.water_reading('irrigation. ...??? ??[?]...'), 'irrigation. […]')
+        self.assertEqual(economy.water_reading('saqiya?'), 'saqiya [uncertain]')
+
+    def test_greek_search(self):
+        subprocess.run(['node', '--input-type=module', '-e', '''
+            import assert from 'node:assert/strict';
+            import {normalize, searchIndex} from './web/search.js';
+            const terms = ['μηχανή', 'ὑδροπάροχος'];
+            const rows = terms.map((word, i) => ({id: String(i), source: 'oxford-water',
+                label: 'Document', layers: [], aliases: [word], search_terms: word}));
+            const {search} = searchIndex(rows);
+            for (const [i, query] of ['μηχανη', 'υδροπαροχος'].entries()) {
+                assert.equal(normalize(terms[i]), normalize(query));
+                for (const q of [terms[i], query, query.replace(/ς$/, 'σ')])
+                    assert.deepEqual([...search(q, 'oxford-water')].map(x => x.record), [rows[i]]);
+            }
+        '''], cwd=ROOT, check=True)
 
     def test_identity_covers_semantics(self):
         desc=dict(schema=1,app_schema=2,archives=[{'collection_notices':[]}],datasets=[{'group':'economy'}],files=[])
@@ -219,7 +254,7 @@ class AtlasTests(unittest.TestCase):
         release = json.loads((ROOT / 'dist/release.json').read_bytes())
         self.assertEqual(release['app_schema'], 2)
         self.assertRegex(release['id'], r'^atlas-[a-f0-9]{16}$')
-        self.assertEqual(release['id'], 'atlas-ec54a6ce1149e1cc')
+        self.assertEqual(release['id'], 'atlas-1a297d9d50aeb852')
         self.assertEqual(len(release['files']), 433)
         pack = ROOT / 'dist/packs' / release['id']
         with gzip.open(pack / 'catalog.json.gz') as f:
@@ -228,6 +263,14 @@ class AtlasTests(unittest.TestCase):
         def detail(key):
             with gzip.open(pack / records[key]['detail']) as f:
                 return json.load(f)[key]
+
+        for key, word in [('water:row:2','ὑδροπάροχος'), ('water:row:10','κηλώνειον')]:
+            item = detail(key)
+            self.assertEqual(item['native']['drword'], word)
+            self.assertEqual(dict(item['summary'])['Greek word (drword)'], word)
+            self.assertIn(word, records[key]['aliases'])
+            self.assertIn(word, records[key]['search_terms'])
+            self.assertTrue(records[key]['meta'].startswith(word + ' · '))
 
         guide = (ROOT/'web/guide.html').read_text()
         roma = detail('hanson:Hanson2016_992')['tables']

@@ -218,10 +218,36 @@ def legacy_rows(source):
     return [{'source_row': n, **row} for n, row in enumerate(csv.DictReader(io.StringIO((ROOT / source['path']).read_bytes().decode('cp1252'))), 2)]
 
 
+def water_words(source, rows):
+    snapshot = json.loads((ROOT / source['assets'][0]['path']).read_bytes())
+    records = snapshot['records']
+    words = {r['source_row']: r for r in records}
+    assert len(records) == len(rows) == 622 and words.keys() == set(range(2, 624))
+    for number, row in enumerate(rows, 2):
+        companion = words[number]
+        assert row['source_row'] == number
+        for field in ('docname', 'drline'):
+            assert row[field].split() == companion[field].split(), (number, field)
+        word = companion['drword_greek_verbatim']
+        assert '?' not in word and re.search(r'[\u0370-\u03ff\u1f00-\u1fff]', word), number
+        assert re.sub(r'[\u0370-\u03ff\u1f00-\u1fff]', '?', word) == row['drword'], number
+        assert ' '.join(word.split()) == companion['drword_greek'], number
+    return words
+
+
+def water_reading(text):
+    # Preserve uncertainty in the reading view. The HTML snapshot covers drword only.
+    text = re.sub(r'\.{3}[? ()\[\]]{3,}\.{3}', '[…]', text)
+    return re.sub(r'\?+', ' [uncertain]', text.replace('(?)', ' [uncertain]'))
+
+
 def legacy(package, source):
     rows = legacy_rows(source); id_ = source['id']; prefix = id_.removeprefix('oxford-')
+    if id_ == 'oxford-water':
+        words = water_words(source, rows)
     mapped = 0; place_claims = defaultdict(list)
     for row in rows:
+        aliases = None
         geometry = point(row.get('loclong'), row.get('loclat')); mapped += bool(geometry)
         if id_ == 'oxford-presses':
             label = ' · '.join(v for v in [row['sitename'], row['locname']] if v and v != 'none') or 'Unlocated press group'
@@ -234,12 +260,21 @@ def legacy(package, source):
             summary = {'Material': row['fs_material'], 'Province': row['province'], 'Country': row['country']}
             note = 'The complete native CSV has no coordinates, external place IDs or individual references. It is retained as a searchable archive; place names do not create identity joins. Material-code fields remain source values.'
         else:
+            companion = words[row['source_row']]
+            row['drword'] = companion['drword_greek_verbatim']
+            aliases = [companion['drword_greek'], row['docname']]
             label = f'{row["docname"]}, line {row["drline"]} · {row["drhead"]}'; kind = 'Water-technology reference'
-            summary = {'Classification': row['drhead'], 'Description': row['drdescr'], 'Document': row['docname'],
+            summary = {'Classification': water_reading(row['drhead']), 'Description': water_reading(row['drdescr']), 'Document': row['docname'],
                        'Line': row['drline'], 'Greek word (drword)': row['drword'], 'Date bounds (source)': f'{row["post_0"]} to {row["ante_0"]}', 'Source records represented': row['recs']}
-            note = 'The source CSV already replaces Greek word characters with question marks. The lost text cannot be recovered by decoding. English classification, document locators and raw fields remain available. Native document place/area IDs do not locate a particular machine.'
+            note = (
+                'Polytonic Greek terms (drword) come from the official OxREP v1.0 UTF-8 HTML table, '
+                'matching the bulk CSV export row for row. Native document place and area IDs record '
+                'documentary provenance and do not locate a particular machine.'
+            )
         record_id = f'{prefix}:row:{row["source_row"]}'
-        _, detail = add(package, record_id, label, id_, kind, row, geometry, summary=summary, notes=[note], search_terms=' '.join(str(v) for v in summary.values()))
+        terms = companion['drword_greek'] if id_ == 'oxford-water' else ' '.join(map(str, summary.values()))
+        _, detail = add(package, record_id, label, id_, kind, row, geometry, summary=summary, notes=[note],
+                        aliases=aliases, search_terms=terms)
         if not geometry and id_ == 'oxford-presses':
             detail['geometry_note'] = ('The supplied coordinate is outside the physical-map bounds; it remains unchanged in the original fields.'
                 if row['loclong'] and row['loclat'] and (float(row['loclong']), float(row['loclat'])) != (0, 0)
@@ -257,7 +292,8 @@ def legacy(package, source):
     source['accounting'] = {'input_records': len(rows), 'evidence_records': len(rows), 'mapped': mapped, 'unmapped': len(rows) - mapped,
                             'represented_source_records': sum(int(r['recs']) for r in rows)}
     if id_ == 'oxford-presses': source['accounting']['presses_source_aggregate'] = sum(int(r['presses']) for r in rows)
-    if id_ == 'oxford-water': source['accounting'].update({'native_place_area_records': len(place_claims), 'rows_with_lost_greek': sum('?' in r['drword'] for r in rows)})
+    if id_ == 'oxford-water':
+        source['accounting'].update(native_place_area_records=len(place_claims), restored_greek_terms=len(words))
 
 
 def build_economy(package, sources):

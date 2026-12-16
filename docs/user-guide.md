@@ -10,7 +10,7 @@ Try following the Italian coast on **Natural**, with shaded mountain relief, 318
 
 #### Step 2 — Turn on layers and open Options
 
-Three layers start checked in v0.3.2. **Settlements** covers 1,388 towns and cities, **Terrestrial roads** covers 14,769 segments and **Maritime routes** covers 584 routes. With **Auto by zoom**, more features appear as you zoom in. The numbers beside the switches reflect the current filters.
+Three layers start checked in v0.3.3. **Settlements** covers 1,388 towns and cities, **Terrestrial roads** covers 14,769 segments and **Maritime routes** covers 584 routes. With **Auto by zoom**, more features appear as you zoom in. The numbers beside the switches reflect the current filters.
 
 Four layers start unchecked to keep the opening map readable. Check **Economic evidence** for 3,277 mapped sites, **Historical events** for 324 events, **People: activity & events** for 414 people or **People: birth, death & burial** for 944 people. On a phone, scroll below the map to find the switches.
 
@@ -70,7 +70,7 @@ Visit second-century CE Karanis in Egypt’s Fayum. Choose **Show 25 more** to k
 
 [Show Mapped Economic Production Sites](/#tour=production-sites) · [Browse Stone Quarries Archive (792)](/#archive=oxford-quarries) · [Browse Water Technologies Archive (622)](/#archive=oxford-water)
 
-Begin with all 3,277 mapped economic sites. Use **Economic evidence → Options** to compare the distribution of mines, oil and wine presses and amphora assemblages. Follow one of the 70 documented links from the Roman Amphorae Assemblages Database (RAAD) to Pleiades. In the archives, look for a type of stone or a water-lifting device. Which details can you learn without a map location?
+Begin with all 3,277 mapped economic sites. Use **Economic evidence → Options** to compare the distribution of mines, oil and wine presses and amphora assemblages. Follow one of the 70 documented links from the Roman Amphorae Assemblages Database (RAAD) to Pleiades. In the archives, look for a type of stone or a water-lifting device. In the Water Technologies archive, try searching for Greek terms such as μηχανή or ὑδροπάροχος. You can omit the accents and breathing marks. Which details can you learn without a map location?
 
 ### 3. Controls, Map Legend, and Sharing Citations
 
@@ -92,7 +92,7 @@ Begin with all 3,277 mapped economic sites. Use **Economic evidence → Options*
 
 ### 4. Complete Offline Mode and Desktop Installation
 
-While connected, select **Enable offline use** and wait until the atlas says it is verified and ready offline. The browser checks the complete data package of 57,101,293 bytes (54.5 MiB / 57.10 MB) using SHA-256 and saves it in its Origin Private File System. It also caches the application and both reading pages.
+While connected, select **Enable offline use** and wait until the atlas says it is verified and ready offline. The browser checks the complete data package of 57,106,792 bytes (54.5 MiB / 57.11 MB) using SHA-256 and saves it in its Origin Private File System. It also caches the application and both reading pages.
 
 You can now reopen the atlas in the same browser profile and search all 75,223 records across 16 sources. Both base maps cover the whole region, including places you have never viewed. This guide (`/guide.html`) and [Methods & Sources](/methods.html) (`/methods.html`) work offline too. External source websites still need a connection.
 
@@ -121,6 +121,6 @@ A birthplace alone tells you little about where a commander served. Of 1,208 dis
 
 The sources lack reliable coordinates for individual entries. Assigning each one to a nearby town would create false precision. The archives preserve their order and let you explore the wider collection of 23,385 economic evidence records.
 
-#### Why do I see unknown dates, several measurements or a damaged-Greek warning?
+#### Why do I see unknown dates, several measurements or papyrological brackets in Greek terms?
 
-Itiner-e uses values such as `0` and `9999` for unknown date bounds. RAAD reports amphora quantities by different methods, so adding the measurements can count the same vessels twice. The two Karanis corrections are alternative readings of a payment. Some Greek text was already damaged in the Oxford Water Technologies export. The atlas flags the damage and preserves the surviving text. See the [Dataset Guide](/methods.html#guide) for the conventions of each source.
+Itiner-e uses values such as `0` and `9999` for unknown date bounds. RAAD reports amphora quantities by different methods, so adding the measurements can count the same vessels twice. The two Karanis corrections are alternative readings of a payment. In the Oxford Water Technologies archive, Greek terms retain standard papyrological brackets and abbreviations (such as `κυκλευ[` or `ἐπαντλή(του)`) from the OxREP v1.0 edition. See the [Dataset Guide](/methods.html#guide) for the conventions of each source.

@@ -162,7 +162,7 @@ def outputs(directory):
         text = (ROOT/name).read_text()
         text, count = re.subn(r'[\d,]+ bytes \([\d.]+ MiB / [\d.]+ MB\)', amount, text)
         assert count == 1, name
-        assert 'v0.3.2' in text, name
+        assert 'v0.3.3' in text, name
         for n in counts:
             assert re.search(r'(?<![\d,])'+f'{n:,}'+r'(?![\d,])',text), (name,n)
         text = re.sub(r'Across [\d,]+ detail shards', f"Across {len({r['detail'] for r in records}):,} detail shards", text)

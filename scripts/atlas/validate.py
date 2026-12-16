@@ -221,7 +221,8 @@ def verify_pack(out, reports=None):
             for e in d.get('dated_supporting_events', []):
                 check_dates(e['dates'])
     accounts.finish(reports, sources)
-    assert not features and notices['water_lost_greek']==622 and notices['shipwrecks_approximate_coords']==1818
+    assert not features and notices['water_archive_only']==622 and notices['shipwrecks_approximate_coords']==1818
+    assert notices.get('water_lost_greek', 0) == 0
     edges = read(pack/'relations.json.gz')
     assert edges == sorted(edges,key=lambda e:(GROUPS.index(e['group']),e['from'],e['role'],e['to'],e['basis']))
     for e in edges:

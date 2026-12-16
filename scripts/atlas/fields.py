@@ -7,7 +7,7 @@ from readings import plain_text
 
 
 WARNING_CATALOG = {
-    'water_lost_greek': 'The source records Greek word characters as question marks. The original text cannot be recovered from these cells.',
+    'water_archive_only': 'The water-technology table supplies document places and areas without equipment coordinates.',
     'shipwrecks_approximate_coords': 'Source coordinates are deliberately approximate and cannot locate a wreck precisely.',
     'shipwrecks_layout_repaired': 'The locked workbook stores part of this row two columns to the right. The native and normalized fields are both available.',
     'raad_non_additive_quantification': 'Assemblages use different quantification methods. Counts across methods cannot be combined.',

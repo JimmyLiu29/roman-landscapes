@@ -34,7 +34,7 @@ ROLE_GROUP = {role: group for group, roles in zip(GROUPS[:6], [
 ROLE_GROUP['archive-member'] = 'archive_member'
 ARCHIVES = {'oxford-karanis': ('economy_karanis_transaction', 17053, 'karanis_collection_only_anchor'),
             'oxford-quarries': ('economy_quarry', 792, 'quarries_archive_only'),
-            'oxford-water': ('economy_water_reference', 622, 'water_lost_greek')}
+            'oxford-water': ('economy_water_reference', 622, 'water_archive_only')}
 DATE_FIELDS = {
     'hanson_settlement': ('Start Date', 'End Date'),
     'itinere_road': ('Lower_Date', 'Upper_Date', 'Low_Date_E', 'Up_Date_E'),
@@ -52,7 +52,7 @@ NOTICES = {'economy_shipwreck': ['shipwrecks_approximate_coords'],
            'economy_raad_observation': ['raad_non_additive_quantification'],
            'economy_karanis_archive': ['karanis_collection_only_anchor'],
            'economy_karanis_transaction': ['karanis_collection_only_anchor', 'karanis_dual_corrected_drachma'],
-           'economy_water_reference': ['water_lost_greek'], 'economy_quarry': ['quarries_archive_only'],
+           'economy_water_reference': ['water_archive_only'], 'economy_quarry': ['quarries_archive_only'],
            'economy_press_group': ['presses_grouped_summary']}
 
 
@@ -191,6 +191,8 @@ def reading_record(r, d):
         context = [date_text, summary.get('Description'), short]
     elif kind == 'pleiades_place':
         context = [d['reading'].get('description'),key]
+    elif kind == 'economy_water_reference':
+        context = [n.get('drword'), n.get('doc_site') or n.get('doc_area'), n.get('drhead'), key]
     elif kind == 'economy_raad_observation':
         context = ['type #' + n['RAAD type number'],summary.get('Origin (original region)'), 'assemblage #' + n['assemblage_column']]
     elif kind == 'itinere_road':
