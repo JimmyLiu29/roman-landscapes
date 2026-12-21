@@ -4,13 +4,15 @@
 
 #### Step 1 — Explore the physical landscape
 
+The welcome window opens once each time you open or reload the atlas home page, including offline and in the installed app. Choose **Explore the Atlas** to start, or **How to Use & Sample Tours** to return to this guide. You can reopen the window with **About**. Links to records, archives and tours go straight to their destinations. If WebGL2 is unavailable, the atlas opens in **Search & archives**.
+
 Drag the map to pan. **Reset view** fits the study region (17°W–55°E, 15°N–63°N) into the space above the legend. On screens up to 740 px wide, the map sits above the controls. On wider screens it sits beside them. The map’s shape and the open legend determine how far you can zoom out. The overview may stop above z1, with extra space along two edges. Use the zoom buttons or pinch to zoom in to z7.
 
 Try following the Italian coast on **Natural**, with shaded mountain relief, 318 rivers and 230 lakes. Switch to **Simple** for a high-contrast outline of land and sea. Your position and selected record stay in place.
 
 #### Step 2 — Turn on layers and open Options
 
-Three layers start checked in v0.3.3. **Settlements** covers 1,388 towns and cities, **Terrestrial roads** covers 14,769 segments and **Maritime routes** covers 584 routes. With **Auto by zoom**, more features appear as you zoom in. The numbers beside the switches reflect the current filters.
+Three layers start checked in v0.3.4. **Settlements** covers 1,388 towns and cities, **Terrestrial roads** covers 14,769 segments and **Maritime routes** covers 584 routes. With **Auto by zoom**, more features appear as you zoom in. The numbers beside the switches reflect the current filters.
 
 Four layers start unchecked to keep the opening map readable. Check **Economic evidence** for 3,277 mapped sites, **Historical events** for 324 events, **People: activity & events** for 414 people or **People: birth, death & burial** for 944 people. On a phone, scroll below the map to find the switches.
 

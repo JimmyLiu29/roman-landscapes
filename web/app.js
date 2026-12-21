@@ -17,9 +17,12 @@ $('#query-launch').oninput = queueSearch;
 launcher.querySelector('button').disabled = false;
 const mission = $('#mission-dialog');
 const missionButton = $('#open-mission');
+const ALWAYS_SHOW_MISSION_ON_LAUNCH = true;
 const seenKey = 'roman_landscapes_mission_seen_v1';
 let missionSeen = false;
-try { missionSeen = localStorage.getItem(seenKey) === '1'; } catch { /* Storage may be unavailable. */ }
+if (!ALWAYS_SHOW_MISSION_ON_LAUNCH) {
+  try { missionSeen = localStorage.getItem(seenKey) === '1'; } catch { /* Storage may be unavailable. */ }
+}
 function showMission() {
   mission.showModal();
   missionSeen = true;

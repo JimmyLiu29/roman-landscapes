@@ -12,6 +12,7 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / 'web/index.html'
+VERSION = 'v0.3.4'
 ATLAS_LINK = re.compile(r'/(?:#[A-Za-z0-9_%:=-]+|(?:guide|methods)\.html(?:#[A-Za-z0-9_-]+)?)')
 TOKEN = re.compile(r'`([^`]+)`|\*\*(.+?)\*\*|\*([^*]+)\*|\[([^\]]+)\]\(([^)]+)\)')
 
@@ -162,7 +163,7 @@ def outputs(directory):
         text = (ROOT/name).read_text()
         text, count = re.subn(r'[\d,]+ bytes \([\d.]+ MiB / [\d.]+ MB\)', amount, text)
         assert count == 1, name
-        assert 'v0.3.3' in text, name
+        assert VERSION in text, name
         for n in counts:
             assert re.search(r'(?<![\d,])'+f'{n:,}'+r'(?![\d,])',text), (name,n)
         text = re.sub(r'Across [\d,]+ detail shards', f"Across {len({r['detail'] for r in records}):,} detail shards", text)
@@ -207,6 +208,7 @@ def outputs(directory):
               '<a href="/methods.html#sources">Methods, Sources &amp; Disclaimers ↗</a></nav>')
     files['web/index.html'], replaced = re.subn(r'<nav class="footer-links".*?</nav>', footer, PAGE.read_text(), flags=re.S)
     assert replaced == 1
+    assert f'data-version="{VERSION}"' in files['web/index.html']
     mission = about.split('id="about-chapter-1"', 1)[1].split('</h3>', 1)[1].split('<h3 ', 1)[0].strip()
     files['web/index.html'], replaced = re.subn(r'<div id="mission-copy"[^>]*>.*?</div>',
         '<div id="mission-copy" tabindex="0" role="region" aria-label="Mission and attribution">'+mission+'</div>', files['web/index.html'], flags=re.S)

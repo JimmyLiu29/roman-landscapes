@@ -7,7 +7,8 @@ import {existsSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {gzipSync,gunzipSync} from 'node:zlib';
-import {workspaceCases,siteCases,ready,mapHandle,openRecord,checkGuide,guidePage,layout,checkPreset,searchWorkspace,dismiss} from './browser-site.mjs';
+import {workspaceCases,siteCases,ready,mapHandle,openRecord,checkGuide,guidePage,layout,checkPreset,searchWorkspace,dismiss,
+  launchMission,explore,interactAfterMission,offlineGuideLinks} from './browser-site.mjs';
 
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 function chromiumPath() {
@@ -24,6 +25,7 @@ function chromiumPath() {
 const executablePath=chromiumPath();
 const root=fileURLToPath(new URL('../',import.meta.url));
 const fixture=process.argv.includes('--fixture');
+const headlessPWA=process.platform==='linux' && process.argv.includes('--headless-pwa');
 const evidence=path.resolve(process.env.ATLAS_EVIDENCE || path.join(root,'.cache/browser-evidence'));
 const mode=fixture?'fixture':'full';
 await mkdir(evidence,{recursive:true});
@@ -114,11 +116,11 @@ async function serve() {
 async function stop() {
   if (server) {const closed=new Promise(resolve=>server.close(resolve));server.closeAllConnections();await closed;server=null;}
 }
-async function launch(dir=profile,offline=false,headed=false,extraArgs=[]) {
+async function launch(dir=profile,offline=false,standalone=false,extraArgs=[]) {
   await close();
-  context=await chromium.launchPersistentContext(dir,{headless:!headed,executablePath,
-    viewport:headed ? null : {width:1280,height:800},args:[...(process.platform==='linux'?['--no-sandbox']:[]),
-      ...(headed && offline ? ['--proxy-server=http://127.0.0.1:'+port,'--proxy-bypass-list=<-loopback>'] : []),
+  context=await chromium.launchPersistentContext(dir,{headless:!standalone || headlessPWA,executablePath,
+    viewport:standalone ? null : {width:1280,height:800},args:[...(process.platform==='linux'?['--no-sandbox']:[]),
+      ...(standalone && offline ? ['--proxy-server=http://127.0.0.1:'+port,'--proxy-bypass-list=<-loopback>'] : []),
       '--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader',...extraArgs]});
   report.chromium=context.browser().version();
   if (process.platform==='linux') assert(Number.parseInt(report.chromium,10)>=130);
@@ -171,11 +173,11 @@ async function prepareUpdate(fault) {
   if (fault!=='corrupt') {file.sha256=createHash('sha256').update(bytes).digest('hex');update.bytes+=bytes.length-file.bytes;file.bytes=bytes.length;}
   override={path:'/'+file.path,bytes};
 }
-async function clickAndReload(page, selector) {
+async function clickAndReload(page, selector, onLoad=ready) {
   await Promise.all([page.waitForEvent('framenavigated', {
     predicate: frame => frame === page.mainFrame(), timeout:180000
   }), page.locator(selector).click()]);
-  await ready(page);
+  await onLoad(page);
 }
 
 async function damageFile(page, name, remove=false) {
@@ -502,37 +504,56 @@ async function untypedSite(site) {
 async function shellUpgrade(site) {
   const dir=path.join(work,'retained');
   const json=await readFile(path.join(site,'release.json'));
-  assert.equal(createHash('sha256').update(json).digest('hex'),'da01469fba2f823a22c3262a69394a06b46b5470ce6a72243a742a70ec9b610f');
   const frozen=JSON.parse(json);
-  assert.equal(frozen.id,'atlas-eae038187ca1c8d6');
+  const samePack=frozen.id===base.id;
+  if (samePack) {
+    assert.equal(frozen.id,'atlas-1a297d9d50aeb852');
+    assert.deepEqual(json,await readFile(path.join(dist,'release.json')));
+  } else {
+    assert.equal(frozen.id,'atlas-eae038187ca1c8d6');
+    assert.equal(createHash('sha256').update(json).digest('hex'),'da01469fba2f823a22c3262a69394a06b46b5470ce6a72243a742a70ec9b610f');
+  }
   assert.equal(frozen.app_schema,2);
   assert.equal(base.app_schema,2);
-  assert.notEqual(frozen.id,base.id);
   serving=site;
   let page=await launch(dir);await openAtlas(page);
-  assert.equal(await page.locator('#open-guide').count(),0);
+  const shellKeys=()=>page.evaluate(async()=>(await caches.keys()).filter(k=>k.startsWith('atlas-shell-')));
   await savePack(page);
   const before=await savedState(page);
+  assert.equal(before.id,frozen.id);
+  const [oldShell]=await shellKeys();
+  if (samePack) {
+    assert.equal(oldShell,'atlas-shell-c7ac5ed095e16d26');
+    assert.equal(await page.evaluate(()=>localStorage.getItem('roman_landscapes_mission_seen_v1')),'1');
+  } else assert.equal(await page.locator('#open-guide').count(),0);
   const requests=[];
   context.on('request',req=>{if (new URL(req.url()).pathname.startsWith('/packs/')) requests.push(req.url());});
   serving=dist;
   await page.evaluate(async()=>{await (await navigator.serviceWorker.ready).update();});
-  await clickAndReload(page,'#update-app');
+  await clickAndReload(page,'#update-app',launchMission);
+  const newShell=(await readFile(path.join(dist,'sw.js'),'utf8')).match(/atlas-shell-[a-f0-9]{16}/)[0];
+  assert.notEqual(newShell,oldShell);
+  assert.deepEqual(await shellKeys(),[newShell]);
+  assert.equal(await page.locator('html').getAttribute('data-version'),'v0.3.4');
+  await explore(page);
   assert(await page.locator('#open-guide').isVisible());
-  await page.locator('#update-maps').waitFor({state:'visible'});
   assert.deepEqual(await savedState(page),before);
   assert.deepEqual(requests,[]);
-  await clickAndReload(page,'#update-maps');
+  if (samePack) assert(await page.locator('#update-maps').isHidden());
+  else await clickAndReload(page,'#update-maps');
   const after=await savedState(page);
   assert.equal(after.id,base.id);
-  assert.notEqual(after.dir,before.dir);
+  if (samePack) assert.deepEqual(after,before);
+  else assert.notEqual(after.dir,before.dir);
   assert.deepEqual(after.dirs,[after.dir]);
   assert.deepEqual(after.completed,[after.dir]);
   assert.equal(after.transfer,null);
+  await close();
   const downloaded=requests.map(url=>new URL(url).pathname.slice(1));
-  assert.deepEqual(downloaded.sort(),base.files.map(f=>f.path).sort());
-  await close();await stop();
-  page=await launch(dir,true);await openAtlas(page);
+  assert.deepEqual(downloaded.sort(),samePack?[]:base.files.map(f=>f.path).sort());
+  await stop();
+  page=await launch(dir,true);await page.goto(origin);await launchMission(page);await explore(page);
+  assert.deepEqual(await shellKeys(),[newShell]);
   assert.deepEqual(await savedState(page),after);
   const records=await page.evaluate(async()=>{
     const {localFile,activeRelease}=await import('/storage.js');
@@ -555,8 +576,8 @@ async function shellUpgrade(site) {
   assert(await greek.isVisible());
   await openRecord(page,'hanson:Hanson2016_992');
   await close();await serve();
-  return {from:'v0.2.2',to:'v0.3.3',records,previous:before.id,release:after.id,offlineGreek:true,
-    packRequests:requests.length,previousRetainedUntilUpdate:true,atomicReplacement:true,offlineGuide:true};
+  return {from:samePack?'v0.3.3':'v0.2.2',to:'v0.3.4',oldShell,newShell,records,previous:before.id,release:after.id,
+    packRequests:requests.length,sameDirectory:after.dir===before.dir,offlineGreek:true,offlineGuide:true,offlineMission:true};
 }
 
 async function upgrades() {
@@ -583,6 +604,8 @@ async function withoutWebGL() {
   await page.locator('#open-mission').click();
   await page.locator('#mission-dialog[open]').waitFor();
   await page.keyboard.press('Escape');
+  await page.locator('#open-mission:focus').waitFor();
+  assert(await page.locator('#mission-dialog').isHidden());
   assert(await page.locator('#search-panel').isVisible());
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth===document.documentElement.clientWidth),true);
   await page.locator('#search').fill(fixture?'Roma':'Pompeii');
@@ -651,7 +674,10 @@ async function installed(page) {
         try { own=await session.send('Browser.getWindowForTarget'); }
         finally { await session.detach(); }
         if (own.windowId!==windowId || !await tab.evaluate(()=>matchMedia('(display-mode: standalone)').matches)) continue;
-        await ready(tab);return tab;
+        await launchMission(tab);
+        await shot(tab,server?'installed-launch-mission':'installed-cold-offline-mission');
+        await explore(tab);
+        return tab;
       }
       await new Promise(resolve=>setTimeout(resolve,150));
     }
@@ -694,30 +720,30 @@ async function missionLayout(page,requiredHeadroom) {
   return metrics;
 }
 
-async function firstVisits() {
+async function missionLaunches() {
   const page=await launch(path.join(work,'new-visitor'));
   const button=page.locator('#open-mission'), modal=page.locator('#mission-dialog');
-  await page.goto(origin);await ready(page,{keepMission:true});
-  assert(await modal.isVisible());
+  await page.goto(origin);await launchMission(page);
   for (const phrase of ['Digital Humanities Historical Atlas','Mission.','Jimmy Liu','Fang, Xinjie','Classical Cat Digital Humanities Lab']) {
     assert((await modal.textContent()).includes(phrase),phrase);
   }
   const desktop=await missionLayout(page,35);
   await capture(page,'02-mission-modal-with-guide-cta');
   await shot(page,'first-visit-mission-modal-1280x800');
-  assert.equal(await page.evaluate(()=>localStorage.getItem('roman_landscapes_mission_seen_v1')),'1');
+  await interactAfterMission(page);
+  await page.reload();await launchMission(page);
+  await shot(page,'reload-mission-1280x800');
   await modal.getByRole('link',{name:'Dataset Guide'}).click();
-  await page.getByRole('link',{name:'Back to Atlas'}).click();await ready(page,{keepMission:true});
-  assert(await modal.isHidden());await button.click();
-  await modal.getByText('Explore the Atlas').click();await page.reload();await ready(page,{keepMission:true});
-  assert(await modal.isHidden());
+  await page.getByRole('link',{name:'Back to Atlas'}).click();await launchMission(page);
+  await explore(page);
   for (const close of ['escape','backdrop','button']) {
     await button.click();
+    await page.locator('#mission-dialog:modal').waitFor();
     if (close==='escape') await page.keyboard.press('Escape');
     else if (close==='backdrop') await page.mouse.click(2,2);
     else await modal.getByRole('button',{name:'Close mission dialog'}).click();
     await modal.waitFor({state:'hidden'});
-    assert(await button.evaluate(n=>n===document.activeElement));
+    await page.locator('#open-mission:focus').waitFor();
   }
   const heading=await page.locator('.brand h1').boundingBox(), trigger=await button.boundingBox();
   assert(heading.x+heading.width<=trigger.x && heading.y<trigger.y+trigger.height && trigger.y<heading.y+heading.height);
@@ -742,12 +768,13 @@ async function firstVisits() {
   await capture(page,'04-guide-page-mobile');
   await page.locator('a[href="/"]').click();await ready(page);
   const phone=await launch(path.join(work,'new-mobile'));
-  await phone.setViewportSize({width:390,height:844});await phone.goto(origin);await ready(phone,{keepMission:true});
-  assert(await phone.locator('#mission-dialog').isVisible());
+  await phone.setViewportSize({width:390,height:844});await phone.goto(origin);await launchMission(phone);
   assert(await phone.locator('#mission-dialog').evaluate(n=>n.scrollTop===0 && n.querySelector('#mission-copy').scrollTop===0));
   const mobile=await missionLayout(phone,0);
   layouts.push(await layout(phone,390));
   await shot(phone,'mobile-mission-modal-390x844');
+  await explore(phone);await phone.reload();await launchMission(phone);
+  await shot(phone,'reload-mission-390x844');
   await phone.setViewportSize({width:320,height:568});
   layouts.push(await layout(phone,320));
   const copy=phone.locator('#mission-copy');
@@ -763,7 +790,8 @@ async function firstVisits() {
   await deep.evaluate(id=>{location.hash='record='+encodeURIComponent(id);},id);
   await deep.locator('#record-panel[data-loaded="'+id+'"]').waitFor();
   assert(await deep.locator('#mission-dialog').isHidden());assert.equal(await deep.locator('dialog:modal').count(),1);
-  await close();return {footerBottom:bottom,heading,trigger,deepLink:id,desktop,mobile,layouts,guideChapters:5,shortScreenKeyboardScroll:true};
+  await close();return {footerBottom:bottom,heading,trigger,deepLink:id,desktop,mobile,layouts,guideChapters:5,shortScreenKeyboardScroll:true,
+    reload:true,returnFromGuide:true,stayedClosed:['simple','natural','roads','zoom','pan'],focusRestored:['explore','escape','backdrop','close']};
 }
 
 async function presets(webgl) {
@@ -773,6 +801,7 @@ async function presets(webgl) {
       webgl?[]:['--disable-webgl','--disable-webgl2']);
     await page.goto(origin+'/#'+(id==='oxford-karanis'?'archive':'tour')+'='+id);
     results[id]=await checkPreset(page,id,fixture,webgl);
+    assert.equal(await page.evaluate(()=>localStorage.length),0);
     if (id==='oxford-karanis') {
       if (webgl) await capture(page,'06-tour-karanis-archive');
       await page.locator('#search-results button').first().click();
@@ -786,6 +815,7 @@ async function presets(webgl) {
         await page.evaluate(id=>{location.hash='archive='+id;},archive);
         await page.waitForFunction(id=>document.querySelector('#search-source').value===id,archive);
         results[archive]=await checkPreset(page,archive,fixture,webgl);
+        assert.equal(await page.evaluate(()=>localStorage.length),0);
       }
       await page.evaluate(()=>{location.hash='tour=constructor';});
       assert.equal(await page.locator('#search-source').inputValue(),'oxford-water');
@@ -867,7 +897,7 @@ async function roadHierarchy() {
 
 try {
   await serve();
-  await test('Mission and first visits',firstVisits);
+  await test('Mission on launch and reload',missionLaunches);
   await test('Archive and tour links',()=>presets(true));
   await test('Archive and tour links without WebGL2',()=>presets(false));
   await test('Road hierarchy',roadHierarchy);
@@ -876,9 +906,18 @@ try {
   await workspaceCases(page,{test,rows,fixture,shot,detail});
   await test('T-A5a',async()=>{
     await savePack(page);assert.equal((await savedState(page)).id,base.id);await close();await stop();
-    page=await launch(profile,true);await openAtlas(page);
-    await page.locator('#open-mission').click();
-    await page.locator('#mission-dialog[open]').getByText('Explore the Atlas').click();
+    assert.equal(server,null);
+    for (const [width,height] of [[390,844],[1280,800]]) {
+      page=await launch(profile,true);
+      await page.setViewportSize({width,height});
+      const response=await page.goto(origin);
+      assert(response.fromServiceWorker());
+      assert.equal(await page.evaluate(()=>navigator.onLine),false);
+      await launchMission(page);
+      await shot(page,'cold-offline-mission-'+width+'x'+height);
+    }
+    const guideLinks=await offlineGuideLinks(page,fixture);
+    await page.locator('#open-mission').click();await explore(page);
     for (const box of await page.locator('[data-layer]').all()) {await box.uncheck();await box.check();}
     for (const id of base.datasets.map(d=>d.id)) {
       const r=rows.filter(r=>r.source===id).at(-1);await openRecord(page,r.id);
@@ -910,7 +949,8 @@ try {
       assert.equal(await page.locator('#map-error').isVisible(),false);
     }
     await shot(page,'cold-offline');await page.locator('#clear-selection').click();await serve();await context.setOffline(false);
-    return {serverStopped:true,coldProfile:true,bytes:base.bytes,sources:12,archives:3,distantRecord:distant.id,dateQualifier:entity};
+    return {serverStopped:true,coldProfile:true,mission:true,guideStatus:200,guideLinks,
+      bytes:base.bytes,sources:12,archives:3,distantRecord:distant.id,dateQualifier:entity};
   });
   await test('T-A6',async()=>{
     page=await rollback(page);const fixes=await repairAndRemove(page);
@@ -935,8 +975,9 @@ try {
     assert.deepEqual(first,second);assert.deepEqual(await hashes(dist),second);
     return receipt;
   });
-  if (process.platform!=='darwin' && (fixture || !process.env.DISPLAY)) {
-    report.cases['T-A5b']={status:'not applicable',platform:process.platform,reason:'Native desktop installation requires a display.'};
+  if (process.platform!=='darwin' && (fixture || (!process.env.DISPLAY && !headlessPWA))) {
+    report.cases['T-A5b']={status:'not applicable',platform:process.platform,
+      reason:fixture?'Installation uses the full site.':'No display or headless PWA test requested.'};
   } else {
     await test('T-A5b',async()=>{
       page=await launch(profile,false,true);await openAtlas(page);return installed(page);

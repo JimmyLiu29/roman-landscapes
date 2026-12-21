@@ -4,8 +4,45 @@ export async function ready(page, {keepMission=false}={}) {
   await page.locator('#map[data-ready=true]').waitFor({timeout:90000});
   await page.locator('#foundation-controls').waitFor();
   assert.equal(await page.locator('#map-error').isVisible(),false);
-  const firstVisit=page.locator('#mission-dialog[open]');
-  if (!keepMission && await firstVisit.count()) await firstVisit.getByText('Explore the Atlas',{exact:true}).click();
+  const mission=page.locator('#mission-dialog[open]');
+  if (!keepMission && await mission.count()) await mission.getByText('Explore the Atlas',{exact:true}).click();
+}
+
+export async function launchMission(page) {
+  await ready(page,{keepMission:true});
+  assert.equal(page.url(),new URL('/',page.url()).href);
+  assert(await page.locator('#mission-dialog:modal').isVisible());
+  assert.equal(await page.evaluate(()=>localStorage.getItem('roman_landscapes_mission_seen_v1')),'1');
+}
+
+export async function explore(page) {
+  await page.locator('#mission-dialog').getByRole('button',{name:'Explore the Atlas'}).click();
+  await page.locator('#open-mission:focus').waitFor();
+  assert(await page.locator('#mission-dialog').isHidden());
+}
+
+export async function interactAfterMission(page) {
+  await explore(page);
+  await mapHandle(page);
+  const mapIdle=async()=>{
+    await page.waitForFunction(()=>window.atlasTestMap.loaded() && !window.atlasTestMap.isMoving());
+    assert(await page.locator('#mission-dialog').isHidden());
+  };
+  for (const mode of ['simple','natural']) {
+    await page.locator('[value='+mode+']').check();
+    await mapIdle();
+    assert.equal(await page.locator('#mode-caption').innerText(),mode==='simple'?'Simple':'Natural');
+  }
+  const roads=page.locator('[data-layer=roads]');
+  await roads.uncheck();await mapIdle();
+  await roads.check();await mapIdle();
+  const start=await page.evaluate(()=>window.atlasTestMap.getZoom());
+  await page.getByRole('button',{name:'Zoom in',exact:true}).click();await mapIdle();
+  assert(await page.evaluate(()=>window.atlasTestMap.getZoom())>start);
+  const before=await page.evaluate(()=>window.atlasTestMap.getCenter().lng);
+  await page.locator('#map canvas').press('ArrowRight');await mapIdle();
+  assert.notEqual(await page.evaluate(()=>window.atlasTestMap.getCenter().lng),before);
+  assert.equal(new URL(page.url()).hash,'');
 }
 
 export async function dismiss(page) {
@@ -125,7 +162,6 @@ export async function checkPreset(page,id,fixture,webgl) {
     assert.match(await page.locator('#map-error').innerText(),/WebGL2/);
   }
   assert(await page.locator('#mission-dialog').isHidden());
-  assert.equal(await page.evaluate(()=>localStorage.length),0);
   if (archive || !webgl) {
     const source=archive?id:{'main-roads':'itinere','maritime-shipwrecks':'oxford-shipwrecks','production-sites':'oxford-mines'}[id];
     assert.equal(await page.locator('#search-source').inputValue(),source);
@@ -155,6 +191,27 @@ export async function checkPreset(page,id,fixture,webgl) {
   assert.equal(count,main?(fixture?'(2)':'(5,698)'):sea?(fixture?'(1)':'(1,584)'):(fixture?'(5)':'(3,277)'));
   await page.waitForFunction(async layer=>(await (await import('/storage.js')).readState('layers'))?.[layer]===true,layer);
   return count;
+}
+
+export async function offlineGuideLinks(page,fixture) {
+  const targets=['tour=main-roads','record=karanis%3Aarchive','archive=oxford-water'];
+  for (const target of targets) {
+    const [response]=await Promise.all([page.waitForNavigation(),
+      page.locator('#mission-dialog:modal').getByRole('link',{name:'How to Use & Sample Tours'}).click()]);
+    assert(response.fromServiceWorker());
+    assert.equal(response.status(),200);
+    assert.equal(new URL(page.url()).pathname,'/guide.html');
+    await page.locator('a[href="/#'+target+'"]').click();
+    const [kind,id]=target.split('=');
+    if (kind==='record') {
+      await ready(page,{keepMission:true});
+      await page.locator('#record-panel[data-loaded="'+decodeURIComponent(id)+'"]').waitFor();
+      assert(await page.locator('#mission-dialog').isHidden());
+    } else await checkPreset(page,id,fixture,true);
+    await dismiss(page);
+    if (target!==targets.at(-1)) await page.locator('#open-mission').click();
+  }
+  return targets;
 }
 
 export async function siteCases(page,{test,rows,edges,detail,fixture,release,shot}) {
