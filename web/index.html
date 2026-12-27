@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-version="v0.3.4">
+<html lang="en" data-version="v0.3.5">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#183d42">
@@ -14,7 +14,9 @@
     <aside aria-label="Atlas controls">
       <header>
         <div class="brand"><h1>Roman Landscapes</h1><div class="brand-actions"><a id="open-guide" class="pill-link" href="/guide.html" aria-label="How to Use Guide">Guide</a><button type="button" id="open-mission" aria-haspopup="dialog" aria-label="Mission &amp; About"><span>Mission &amp; </span>About</button></div></div>
-        <form id="search-launch"><label for="query-launch">Search the atlas</label>
+        <form id="search-launch">
+          <div class="search-heading"><label for="query-launch">Search the atlas</label>
+            <a id="open-stories" class="stories-link" href="/stories.html">Featured Stories</a></div>
           <input id="query-launch" type="search" placeholder="Place, person or source ID">
           <button type="submit" disabled>Search &amp; archives</button></form>
       </header>
@@ -61,14 +63,18 @@
     <form method="dialog"><button aria-label="Close mission dialog">Close</button></form>
   </div>
   <h2 id="mission-title">Roman Landscapes <span>(509 BCE – 565 CE)</span></h2>
-  <div id="mission-copy" tabindex="0" role="region" aria-label="Mission and attribution"><p><strong>Mission.</strong> <em>Roman Landscapes</em> brings scattered evidence for the Roman world—urban settlements, terrestrial roads, modeled sea lanes, mines, shipwrecks, amphora assemblages, papyrus tax rolls, agricultural presses, stone quarries, water-lifting technologies, and political and military lives—into one open, offline-capable geographic workspace. Spanning the Roman Republic through Late Antiquity (509 BCE – 565 CE), the atlas integrates <strong>75,223 records across 16 scholarly sources</strong> so students, teachers, and researchers can examine infrastructure, economic production, and historical events in a shared physical landscape.</p>
+  <div id="mission-copy" tabindex="0" role="region" aria-label="Mission and attribution"><p><strong>Mission.</strong> How do you feed an army in the Alps? Why did a river decide where to build a town? <em>Roman Landscapes</em> brings <strong>75,223 records across 16 scholarly sources</strong> onto one map so you can explore questions like these from the Republic to Late Antiquity.</p>
 <ul>
-<li><strong>Source discipline:</strong> Preserves native identifiers, epistemic certainty tiers, chronological margins, and measurement units without unverified cross-dataset joins or reconstructed provincial borders.</li>
-<li><strong>Map and archive together:</strong> Pairs spatial layers with full-text archival browsing for unmapped papyrus transactions, quarries, and technical references.</li>
-<li><strong>Open and offline by design:</strong> Runs entirely as a static, installable web atlas with no user accounts, tracking, or external runtime dependencies.</li>
+<li><strong>Start with a story.</strong> Read ten stories for young readers or open any of 324 historical events to see who took part, what happened and what changed.</li>
+<li><strong>Follow the evidence.</strong> Compare towns, roads and sea routes with shipwrecks, mines and tax records. Each card keeps the original source fields and explains what its map position means.</li>
+<li><strong>Take the atlas with you.</strong> Save the maps, stories and archives to explore offline. No account is needed.</li>
 </ul>
-<p><strong>Project Attribution.</strong> Created by <strong>Jimmy Liu</strong>, with academic and technical guidance from <strong>Fang, Xinjie</strong> and <strong>Classical Cat Digital Humanities Lab</strong>.</p></div>
-  <footer><form method="dialog"><button class="primary" autofocus>Explore the Atlas</button></form>
+<p><strong>Project Attribution.</strong> Created by <strong>Jimmy Liu</strong>.</p></div>
+  <footer>
+    <div class="mission-actions">
+      <form method="dialog"><button class="primary" autofocus>Explore the Atlas</button></form>
+      <a class="stories-link" href="/stories.html">Featured Stories</a>
+    </div>
     <nav aria-label="Further reading"><a id="mission-guide-link" href="/guide.html">How to Use &amp; Sample Tours</a>
       <a href="/methods.html#sources">Methods, Sources &amp; Disclaimers</a> · <a href="/methods.html#guide">Dataset Guide</a></nav></footer>
 </dialog>

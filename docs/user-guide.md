@@ -6,13 +6,15 @@
 
 The welcome window opens once each time you open or reload the atlas home page, including offline and in the installed app. Choose **Explore the Atlas** to start, or **How to Use & Sample Tours** to return to this guide. You can reopen the window with **About**. Links to records, archives and tours go straight to their destinations. If WebGL2 is unavailable, the atlas opens in **Search & archives**.
 
+Choose [Featured Stories](/stories.html) for ten short chapters. Select **View on the Atlas Map** under a story to open the event. Read its overview, then use **View on map** to see the highlighted location. Reopen the details and choose **Read the featured story** to return to your chapter.
+
 Drag the map to pan. **Reset view** fits the study region (17°W–55°E, 15°N–63°N) into the space above the legend. On screens up to 740 px wide, the map sits above the controls. On wider screens it sits beside them. The map’s shape and the open legend determine how far you can zoom out. The overview may stop above z1, with extra space along two edges. Use the zoom buttons or pinch to zoom in to z7.
 
 Try following the Italian coast on **Natural**, with shaded mountain relief, 318 rivers and 230 lakes. Switch to **Simple** for a high-contrast outline of land and sea. Your position and selected record stay in place.
 
 #### Step 2 — Turn on layers and open Options
 
-Three layers start checked in v0.3.4. **Settlements** covers 1,388 towns and cities, **Terrestrial roads** covers 14,769 segments and **Maritime routes** covers 584 routes. With **Auto by zoom**, more features appear as you zoom in. The numbers beside the switches reflect the current filters.
+Three layers start checked in v0.3.5. **Settlements** covers 1,388 towns and cities, **Terrestrial roads** covers 14,769 segments and **Maritime routes** covers 584 routes. With **Auto by zoom**, more features appear as you zoom in. The numbers beside the switches reflect the current filters.
 
 Four layers start unchecked to keep the opening map readable. Check **Economic evidence** for 3,277 mapped sites, **Historical events** for 324 events, **People: activity & events** for 414 people or **People: birth, death & burial** for 944 people. On a phone, scroll below the map to find the switches.
 
@@ -94,9 +96,9 @@ Begin with all 3,277 mapped economic sites. Use **Economic evidence → Options*
 
 ### 4. Complete Offline Mode and Desktop Installation
 
-While connected, select **Enable offline use** and wait until the atlas says it is verified and ready offline. The browser checks the complete data package of 57,106,792 bytes (54.5 MiB / 57.11 MB) using SHA-256 and saves it in its Origin Private File System. It also caches the application and both reading pages.
+While connected, select **Enable offline use** and wait until the atlas says it is verified and ready offline. The browser checks the complete data package of 57,191,868 bytes (54.5 MiB / 57.19 MB) using SHA-256 and saves it in its Origin Private File System. It also caches the application and all three reading pages.
 
-You can now reopen the atlas in the same browser profile and search all 75,223 records across 16 sources. Both base maps cover the whole region, including places you have never viewed. This guide (`/guide.html`) and [Methods & Sources](/methods.html) (`/methods.html`) work offline too. External source websites still need a connection.
+You can now reopen the atlas in the same browser profile and search all 75,223 records across 16 sources. Both base maps cover the whole region, including places you have never viewed. [Featured Stories](/stories.html), this guide (`/guide.html`) and [Methods & Sources](/methods.html) (`/methods.html`) work offline too. External source websites still need a connection.
 
 On desktop Chrome or Chromium, choose **Install atlas** when it appears and accept the browser prompt to open the atlas in its own window. The reference setup uses macOS Chrome or Chromium 151 with WebGL2 and site storage enabled. Installation and saving the data are separate steps. Without WebGL2 you can still search, read records and open the tours as lists.
 

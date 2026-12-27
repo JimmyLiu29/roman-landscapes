@@ -215,10 +215,10 @@ async function rollback(page) {
     const key=(await caches.keys()).find(k=>k.startsWith('atlas-shell-'));
     const cache=await caches.open(key);
     const count=(await cache.keys()).length;
-    const removed=await Promise.all(['/guide.html','/foundation.js'].map(path=>cache.delete(path)));
+    const removed=await Promise.all(['/guide.html','/stories.html','/foundation.js'].map(path=>cache.delete(path)));
     return {key,count,removed};
   });
-  assert.equal(shell.count,23);assert.deepEqual(shell.removed,[true,true]);
+  assert.equal(shell.count,24);assert.deepEqual(shell.removed,[true,true,true]);
   await context.setOffline(true);
   await page.locator('#download').click();
   await page.locator('#storage-status').filter({hasText:'application files are missing'}).waitFor();
@@ -449,7 +449,7 @@ async function previousPackage(previous,expected) {
   serving=path.resolve(previous);
   const dir=path.join(work,'previous-'+expected);
   let page=await launch(dir);await openAtlas(page);await savePack(page);
-  await close();serving=dist;page=await launch(dir);await page.goto(origin);
+  await close();serving=dist;page=await launch(dir);await openAtlas(page);
   await page.evaluate(async()=>{await (await navigator.serviceWorker.ready).update();});
   await clickAndReload(page,'#update-app');
   assert.equal((await savedState(page)).id,manifest.id);
@@ -506,9 +506,11 @@ async function shellUpgrade(site) {
   const json=await readFile(path.join(site,'release.json'));
   const frozen=JSON.parse(json);
   const samePack=frozen.id===base.id;
+  const previousGuide=frozen.id==='atlas-1a297d9d50aeb852';
   if (samePack) {
-    assert.equal(frozen.id,'atlas-1a297d9d50aeb852');
     assert.deepEqual(json,await readFile(path.join(dist,'release.json')));
+  } else if (previousGuide) {
+    assert.equal(createHash('sha256').update(json).digest('hex'),'fb00472054f8709171b74d6bc39de840aaccf538a285ec7e3e5b82022e38be69');
   } else {
     assert.equal(frozen.id,'atlas-eae038187ca1c8d6');
     assert.equal(createHash('sha256').update(json).digest('hex'),'da01469fba2f823a22c3262a69394a06b46b5470ce6a72243a742a70ec9b610f');
@@ -522,8 +524,9 @@ async function shellUpgrade(site) {
   const before=await savedState(page);
   assert.equal(before.id,frozen.id);
   const [oldShell]=await shellKeys();
-  if (samePack) {
-    assert.equal(oldShell,'atlas-shell-c7ac5ed095e16d26');
+  const from=await page.locator('html').getAttribute('data-version') || (previousGuide?'v0.3.3':'v0.2.2');
+  if (previousGuide || samePack) {
+    if (previousGuide) assert(['atlas-shell-c7ac5ed095e16d26','atlas-shell-c99e1decafe5857a'].includes(oldShell));
     assert.equal(await page.evaluate(()=>localStorage.getItem('roman_landscapes_mission_seen_v1')),'1');
   } else assert.equal(await page.locator('#open-guide').count(),0);
   const requests=[];
@@ -534,7 +537,7 @@ async function shellUpgrade(site) {
   const newShell=(await readFile(path.join(dist,'sw.js'),'utf8')).match(/atlas-shell-[a-f0-9]{16}/)[0];
   assert.notEqual(newShell,oldShell);
   assert.deepEqual(await shellKeys(),[newShell]);
-  assert.equal(await page.locator('html').getAttribute('data-version'),'v0.3.4');
+  assert.equal(await page.locator('html').getAttribute('data-version'),'v0.3.5');
   await explore(page);
   assert(await page.locator('#open-guide').isVisible());
   assert.deepEqual(await savedState(page),before);
@@ -571,12 +574,15 @@ async function shellUpgrade(site) {
   });
   assert.equal(records,75223);
   await checkGuide(page);
+  await openRecord(page,'wikidata:Q3636429');
+  assert.match(await page.locator('.event-overview p').textContent(),/Fidenates/);
+  await cleanDOM(page);
   await openRecord(page,'water:row:2');
   const greek=page.locator('#record-content .record-primary').getByText('ὑδροπάροχος',{exact:true});
   assert(await greek.isVisible());
   await openRecord(page,'hanson:Hanson2016_992');
   await close();await serve();
-  return {from:samePack?'v0.3.3':'v0.2.2',to:'v0.3.4',oldShell,newShell,records,previous:before.id,release:after.id,
+  return {from,to:'v0.3.5',oldShell,newShell,records,previous:before.id,release:after.id,
     packRequests:requests.length,sameDirectory:after.dir===before.dir,offlineGreek:true,offlineGuide:true,offlineMission:true};
 }
 
@@ -699,6 +705,103 @@ async function installed(page) {
   return {installed:true,standalone:true,coldOffline:true,networkOnlyProbe:connection,closedProxyAtStartup:true,platform:process.platform,state};
 }
 
+async function cleanDOM(page) {
+  const forbidden=/\b[f]ang\b|[x]injie|[c]lassical[ -]cat|[l]atingreek/i;
+  assert.doesNotMatch(await page.content(),forbidden);
+  assert.doesNotMatch(await page.locator('body').textContent(),forbidden);
+}
+
+async function storyReader(page,selector,offline) {
+  const entry=page.locator(selector);
+  assert.equal(await entry.textContent(),'Featured Stories');
+  assert(await entry.evaluate(a=>a.getBoundingClientRect().bottom<=innerHeight));
+  const [response]=await Promise.all([page.waitForNavigation(),entry.click()]);
+  assert.equal(response.status(),200);
+  assert.equal(new URL(page.url()).pathname,'/stories.html');
+  if (offline) {
+    assert(response.fromServiceWorker());
+    assert.equal(await page.evaluate(()=>navigator.onLine),false);
+  }
+  await cleanDOM(page);
+  assert.equal(await page.locator('script').count(),0);
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
+    [...document.links].every(a=>a.origin===location.origin)));
+  const links=page.locator('.story-book nav li a');
+  assert.equal(await links.count(),10);
+  assert(await links.locator('span').evaluateAll(numbers=>numbers.every(n=>
+    n.getBoundingClientRect().height<=Math.ceil(parseFloat(getComputedStyle(n).lineHeight)))));
+  const cards=await page.locator('article').evaluateAll(nodes=>nodes.map(n=>({
+    anchor:'#'+n.id,href:n.querySelector('.map-link').getAttribute('href'),
+    words:[...n.querySelectorAll('p')].map(p=>p.textContent).join(' ').trim().split(/\s+/).length
+  })));
+  assert.equal(cards.length,10);
+  assert.equal(new Set(cards.map(c=>c.href)).size,10);
+  const {width}=page.viewportSize();
+  await shot(page,(offline?'offline-':'')+'stories-'+width);
+  for (const [i,{anchor,href,words}] of cards.entries()) {
+    assert(words>=250 && words<=400);
+    assert.match(href,/^\.\/#record=wikidata:Q\d+$/);
+    const id=href.split('=')[1];
+    assert.equal(anchor,'#story-'+id.split(':')[1]);
+    await links.nth(i).click();
+    assert.equal(new URL(page.url()).hash,anchor);
+    const card=page.locator('article'+anchor);
+    assert(await card.evaluate(n=>n===document.activeElement && n.getBoundingClientRect().top<innerHeight));
+    if (!i) await shot(page,(offline?'offline-':'')+'chapter-'+width);
+    if (!fixture) {
+      const row=rows.find(r=>r.id===id);
+      assert(row.layers.includes('events') && row.render_kind==='history_event');
+      const event=await detail(row);
+      assert.equal(event.featured,true);
+      await card.getByRole('link',{name:'View on the Atlas Map',exact:true}).click();
+      await ready(page,{keepMission:true});
+      await page.locator('#record-panel[data-loaded="'+id+'"]').waitFor();
+      assert(await page.locator('#mission-dialog').isHidden());
+      assert(await page.locator('#view-map').isVisible());
+      const block=page.locator('.record-reading > .event-overview');
+      assert.equal(await block.locator('p').textContent(),event.overview);
+      assert(await block.evaluate(n=>n.nextElementSibling.matches('.record-primary') &&
+        n.getBoundingClientRect().top<innerHeight && n.closest('dialog').scrollWidth<=n.closest('dialog').clientWidth));
+      assert(await page.locator('.original-source').isVisible());
+      assert(await page.getByText('Cite this source',{exact:true}).isVisible());
+      await cleanDOM(page);
+      if (!i) await shot(page,(offline?'offline-':'')+'story-event-'+width);
+      await page.locator('#view-map').click();
+      assert.equal(await page.locator('#selection-pill span').textContent(),'Selected: '+row.label);
+      await page.locator('#restore-record').click();
+      await block.getByRole('link',{name:'Read the featured story'}).click();
+      await card.waitFor();
+      assert.equal(new URL(page.url()).hash,anchor);
+      assert(await card.evaluate(n=>n.matches(':target') && n.getBoundingClientRect().top<innerHeight));
+    }
+    await card.locator('a[href="#chapters"]').click();
+    assert.equal(new URL(page.url()).hash,'#chapters');
+  }
+  return {width,offline,status:response.status(),worker:response.fromServiceWorker(),count:cards.length,
+    mapReturns:fixture?0:cards.length};
+}
+
+async function featuredStories() {
+  const page=await launch(path.join(work,'stories'));
+  await openAtlas(page);
+  const desktop=await storyReader(page,'#open-stories',false);
+  await page.setViewportSize({width:390,height:844});
+  await page.locator('.reading-links a[href="./guide.html"]').click();
+  const phone=await storyReader(page,'.reading-links .stories-link',false);
+  if (!fixture) {
+    await page.goto(origin+'/#record=wikidata:Q3636429');
+    await ready(page);
+    await page.locator('#record-panel[data-loaded="wikidata:Q3636429"]').waitFor();
+    const text=await page.locator('.event-overview p').textContent();
+    for (const name of ['Rome','Fidenates','Veii','Tolumnius','Cossus']) assert(text.includes(name));
+    assert.equal(await page.locator('.event-overview a').count(),0);
+    await shot(page,'fidenae-390');
+    await cleanDOM(page);
+  }
+  await close();
+  return {desktop,phone};
+}
+
 async function missionLayout(page,requiredHeadroom) {
   const link=page.locator('#mission-guide-link');
   assert(await link.isVisible());
@@ -716,7 +819,8 @@ async function missionLayout(page,requiredHeadroom) {
   });
   assert(metrics.scrollHeight===metrics.clientHeight && metrics.headroom>=requiredHeadroom,JSON.stringify(metrics));
   assert(metrics.visible && metrics.principles===3);
-  for (const name of ['Project Attribution.','Jimmy Liu','Fang, Xinjie','Classical Cat Digital Humanities Lab']) assert(metrics.attribution.includes(name));
+  assert.equal(metrics.attribution,'Project Attribution. Created by Jimmy Liu.');
+  await cleanDOM(page);
   return metrics;
 }
 
@@ -724,7 +828,7 @@ async function missionLaunches() {
   const page=await launch(path.join(work,'new-visitor'));
   const button=page.locator('#open-mission'), modal=page.locator('#mission-dialog');
   await page.goto(origin);await launchMission(page);
-  for (const phrase of ['Digital Humanities Historical Atlas','Mission.','Jimmy Liu','Fang, Xinjie','Classical Cat Digital Humanities Lab']) {
+  for (const phrase of ['Digital Humanities Historical Atlas','Mission.','Jimmy Liu','Featured Stories']) {
     assert((await modal.textContent()).includes(phrase),phrase);
   }
   const desktop=await missionLayout(page,35);
@@ -759,8 +863,11 @@ async function missionLaunches() {
   const [response]=await Promise.all([page.waitForNavigation(),page.locator('#open-guide').click()]);
   await capture(page,'03-guide-page-desktop');
   await guidePage(page,response);
+  await cleanDOM(page);
   await page.locator('nav[aria-label=Contents] a[href="/methods.html"]').click();
   await page.locator('#about').waitFor();
+  await cleanDOM(page);
+  assert((await page.locator('#about').textContent()).includes('Project Attribution. Created by Jimmy Liu.'));
   await page.locator('nav[aria-label="Page sections"] a[href="/guide.html"]').click();
   await page.locator('.guide-page').waitFor();
   await page.setViewportSize({width:390,height:844});
@@ -898,6 +1005,7 @@ async function roadHierarchy() {
 try {
   await serve();
   await test('Mission on launch and reload',missionLaunches);
+  await test('Featured Stories',featuredStories);
   await test('Archive and tour links',()=>presets(true));
   await test('Archive and tour links without WebGL2',()=>presets(false));
   await test('Road hierarchy',roadHierarchy);
@@ -907,6 +1015,7 @@ try {
   await test('T-A5a',async()=>{
     await savePack(page);assert.equal((await savedState(page)).id,base.id);await close();await stop();
     assert.equal(server,null);
+    const stories=[];
     for (const [width,height] of [[390,844],[1280,800]]) {
       page=await launch(profile,true);
       await page.setViewportSize({width,height});
@@ -915,6 +1024,8 @@ try {
       assert.equal(await page.evaluate(()=>navigator.onLine),false);
       await launchMission(page);
       await shot(page,'cold-offline-mission-'+width+'x'+height);
+      stories.push(await storyReader(page,'#mission-dialog .stories-link',true));
+      await page.goto(origin);await launchMission(page);
     }
     const guideLinks=await offlineGuideLinks(page,fixture);
     await page.locator('#open-mission').click();await explore(page);
@@ -949,7 +1060,7 @@ try {
       assert.equal(await page.locator('#map-error').isVisible(),false);
     }
     await shot(page,'cold-offline');await page.locator('#clear-selection').click();await serve();await context.setOffline(false);
-    return {serverStopped:true,coldProfile:true,mission:true,guideStatus:200,guideLinks,
+    return {serverStopped:true,coldProfile:true,mission:true,guideStatus:200,guideLinks,stories,
       bytes:base.bytes,sources:12,archives:3,distantRecord:distant.id,dateQualifier:entity};
   });
   await test('T-A6',async()=>{

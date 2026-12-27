@@ -1,6 +1,6 @@
 ## Dataset Guide
 
-The v0.3.4 catalog contains 75,223 records from 16 active sources, including 23,385 economic evidence records and 324 historical events. Of 1,208 people, 414 have activity or event locations and 944 have biographical locations. The groups overlap by 150 people, leaving 794 with biographical locations only. The historical links reach 383 town nodes. The complete offline package occupies 57,106,792 bytes (54.5 MiB / 57.11 MB).
+The v0.3.5 catalog contains 75,223 records from 16 active sources, including 23,385 economic evidence records and 324 historical events. Of 1,208 people, 414 have activity or event locations and 944 have biographical locations. The groups overlap by 150 people, leaving 794 with biographical locations only. The historical links reach 383 town nodes. The complete offline package occupies 57,191,868 bytes (54.5 MiB / 57.19 MB).
 
 ### 1. Physical Geography Base Maps — *Natural Earth* (`10m` Physical Vectors & Shaded Relief)
 
@@ -191,6 +191,8 @@ In English summaries, `[uncertain]` marks a tentative reading. In P.Tebt. II 342
 #### What Is Included in the Atlas
 
 The historical selection covers 509 BCE–565 CE, from the Roman Republic through the reign of Justinian I. It links 324 events and 1,208 people to 383 towns using the entity revisions in the 12 October 2026 Wikidata snapshot. Each town link identifies its role and the supporting statements. Qualifiers, references and supporting dating events can be inspected in the detail view.
+
+Every event opens with an overview. Ten of these events also have longer chapters in [Featured Stories](/stories.html). The narratives explain the setting and outcome. The sources below each overview supply the original descriptions, date statements and links to towns and people.
 
 #### Reading the Evidence
 

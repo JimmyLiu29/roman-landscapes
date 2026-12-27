@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 import foundation
 import inputs
 from atlas import economy, fields, history, model
-from preprocess import output_directory, release_id
+from preprocess import encoded, output_directory, release_id
 
 
 class AtlasTests(unittest.TestCase):
@@ -246,6 +246,34 @@ class AtlasTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             output_directory(ROOT/'.state'/'candidate')
 
+    def test_event_overviews_and_stories(self):
+        from render_docs import story_chapters
+        rows = json.loads((ROOT/'data/wikidata/selection.json').read_bytes())['records']['events']
+        events = {'wikidata:'+r['id'] for r in rows}
+        self.assertEqual(len(events), 324)
+        overviews = history.read_overviews(events)
+        self.assertEqual(set(overviews), events)
+        for name in ('Veii', 'Fidenates', 'Rome', 'Tolumnius', 'Cossus'):
+            self.assertIn(name, overviews['wikidata:Q3636429'])
+        _, chapters = story_chapters()
+        self.assertEqual(len(chapters), 10)
+        self.assertLess(set(chapters), events)
+        self.assertEqual(len({t for t, _, _ in chapters.values()}), 10)
+        sample = json.dumps(next(iter(overviews.values())))
+        for keys, data in [(['a'], '{}'), (['a'], '{"a":"too short"}'), (['a'], '{"b":'+sample+'}'),
+                           (['a'], '{"a":'+sample+',"a":'+sample+'}'),
+                           (['a', 'b'], '{"a":'+sample+',"b":'+sample+'}')]:
+            with self.subTest(data=data), patch.object(Path, 'read_text', return_value=data), self.assertRaises(ValueError):
+                history.read_overviews(keys)
+
+    def test_source_encoding_round_trip(self):
+        from public_text import DATA_CJK
+        example = {'original': 'μηχανή \u4e2d\u3042\uac00\U00020000\u30fb\u3001', 'literal': r'\u4e2d'}
+        data = encoded(example)
+        self.assertIsNone(DATA_CJK.search(data.decode()))
+        self.assertIn('μηχανή'.encode(), data)
+        self.assertEqual(json.loads(data), example)
+
     @unittest.skipUnless((ROOT / 'data/raw').is_dir(), 'Full build requires locked source snapshots')
     def test_offline_site_build(self):
         from rebuild import build_command
@@ -254,11 +282,33 @@ class AtlasTests(unittest.TestCase):
         release = json.loads((ROOT / 'dist/release.json').read_bytes())
         self.assertEqual(release['app_schema'], 2)
         self.assertRegex(release['id'], r'^atlas-[a-f0-9]{16}$')
-        self.assertEqual(release['id'], 'atlas-1a297d9d50aeb852')
+        self.assertEqual(release['id'], 'atlas-0ada2d2a3a57bcc6')
         self.assertEqual(len(release['files']), 433)
         pack = ROOT / 'dist/packs' / release['id']
+        self.assertEqual(hashlib.sha256((pack/'relief.pmtiles').read_bytes()).hexdigest(),
+                         'cbc341773635ef4d933cd9b7e0c46b701e61d1e141aa75aa12b687f05ff907c4')
         with gzip.open(pack / 'catalog.json.gz') as f:
             records = {r['id']: r for r in json.load(f)['records']}
+        events = {k:r for k,r in records.items() if r['render_kind']=='history_event'}
+        overviews = history.read_overviews(events)
+        self.assertEqual(len(events), 324)
+        featured = set()
+        for shard in {r['detail'] for r in events.values()}:
+            with gzip.open(pack/shard) as f:
+                batch = json.load(f)
+            for key, row in events.items():
+                if row['detail'] == shard:
+                    item = batch[key]
+                    self.assertEqual(item['overview'], overviews[key])
+                    self.assertTrue(item['native'] and item['dates'] and item['occurrences']['events'])
+                    if item.get('featured'):
+                        featured.add(key)
+        stories = (ROOT/'dist/stories.html').read_text()
+        self.assertEqual(len(featured), 10)
+        self.assertEqual(stories.count('>View on the Atlas Map</a>'), 10)
+        for key in featured:
+            self.assertIn(f'href="./#record={key}"', stories)
+        self.assertIn('"/stories.html"', (ROOT/'dist/sw.js').read_text())
 
         def detail(key):
             with gzip.open(pack / records[key]['detail']) as f:
@@ -299,7 +349,7 @@ class AtlasTests(unittest.TestCase):
             with self.subTest(unsupported=unsupported), self.assertRaises(ValueError):
                 article('example','## Guide\n### Places\n'+unsupported)
         for link in ('/#record=itinere%3A1', '/#tour=main-roads', '/#archive=oxford-water',
-                     '/guide.html', '/methods.html#about', '/guide.html#user-guide-chapter-2'):
+                     '/guide.html', '/stories.html', '/methods.html#about', '/guide.html#user-guide-chapter-2'):
             self.assertEqual(inline(f'[*Open*]({link})'), f'<a href="{link}"><em>Open</em></a>')
         for link in ('file:///tmp/sample', 'javascript:alert', 'guide.html', '//example.org', '/other.html',
                      '/guide.html?x', '/methods.html#', '/#tour=bad name', '/#a&b', '/#a/b', '/#', 'https://',

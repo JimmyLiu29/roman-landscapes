@@ -206,6 +206,8 @@ def build():
 
 
 def verify(directory=DIST):
+    from public_text import check_tree
+    check_tree(ROOT, directory)
     from atlas.model import ARCHIVES
     from atlas.fields import warnings
     from atlas.validate import verify_pack

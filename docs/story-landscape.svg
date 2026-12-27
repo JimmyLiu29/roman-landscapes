@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 248" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="dawn" x2="0" y2="1">
+      <stop stop-color="#f8ecd2"/><stop offset="1" stop-color="#f3c38c"/>
+    </linearGradient>
+    <linearGradient id="paper">
+      <stop stop-color="#f8ecd2"/><stop offset="1" stop-color="#f8ecd2" stop-opacity="0"/>
+    </linearGradient>
+    <g id="arch">
+      <path fill="#884633" d="M0 184V96h56v88H44v-45a19 19 0 0 0-38 0v45Z"/>
+      <path fill="#ca754d" d="M0 184V96h56v88h-9v-45a19 19 0 0 0-38 0v45Z"/>
+      <path d="M9 139a19 19 0 0 1 38 0" fill="none" stroke="#edac74" stroke-width="4"/>
+      <path fill="#934f37" d="M0 102h56v4H0zm0 39h11v3H0zm45 0h11v3H45z"/>
+      <path fill="#f3bb85" d="M0 96h56v3H0zm0 43h11v2H0zm45 0h11v2H45z"/>
+    </g>
+    <g id="cypress">
+      <path fill="#1c4541" d="M0 2C-12-5-3-53 0-64 4-50 13-5 0 2Z"/>
+      <path fill="#35655a" d="M0-64C3-51 13-7 0 2Z"/>
+      <path stroke="#213d38" stroke-width="3" d="M0 0v9"/>
+    </g>
+  </defs>
+  <path fill="url(#dawn)" d="M0 0h540v248H0z"/>
+  <circle cx="312" cy="79" r="52" fill="#ec9352"/>
+  <path fill="#ffedc2" d="M193 62q31-7 55-3l59 3zm130 16 44-4 41 4zM67 43l74-3 56 3z"/>
+  <path fill="#d2a778" d="M0 115 96 97l39-15 34 5 54-27 58 49 50 4 47-37 24 4 51-37 87 30v62H0Z"/>
+  <path fill="#90a58a" d="m0 119 84-18 25 5 78-28 33 21 83 22 122-48 37 2 78-33v117H0Z"/>
+  <path fill="#507d70" d="M0 103q141-14 221 33 120-1 174-36 35-18 145-31v89H0Z"/>
+  <path fill="#f1ce94" d="M350 97v-9h19v9zm25 0V85h14v12zm18 0V72h41v25zm43 0V80h22v17z"/>
+  <path fill="#924e37" d="m390 73 24-12 23 12zm5 3h37v2h-37zm2 3h4v15h-4zm9 0h4v15h-4zm9 0h4v15h-4zm9 0h4v15h-4zm10 1 13-7 13 7zm-61 5 9-7 9 7z"/>
+  <path fill="#8ab3a6" d="M0 149h540v99H0z"/>
+  <path fill="#f4d299" d="m271 151 93 1-75 3 40 2-104 3 70 2-94 4 69 1-101 6 64 3-100 5 127-3 77-6-33-4 77-3-39-4 27-5z"/>
+  <g fill="none" stroke="#fcedcc" stroke-width="2" stroke-linecap="round">
+    <path d="M150 161h37m-98 15h58m55 11h20m35-9h65m-205 21h37m107-11h32"/>
+  </g>
+  <use href="#arch" x="148"/><use href="#arch" x="204"/><use href="#arch" x="260"/>
+  <use href="#arch" x="316"/><use href="#arch" x="372"/><use href="#arch" x="428"/><use href="#arch" x="484"/>
+  <path fill="#723f30" d="M148 93h392v3H148Z"/>
+  <path fill="#557f58" d="M0 117Q122 98 229 161L0 214ZM540 121q-144 12-237 51l-57 16h294Z"/>
+  <path fill="#304f42" d="M0 131q132-8 246 44L0 213ZM540 146q-90 48-261 43v11h261Z"/>
+  <use href="#cypress" transform="translate(430 152) scale(1.28)"/>
+  <use href="#cypress" transform="translate(405 159) scale(.85)"/>
+  <use href="#cypress" transform="translate(457 148) scale(.68)"/>
+  <use href="#cypress" transform="translate(162 143) scale(.92)"/>
+  <use href="#cypress" transform="translate(183 149) scale(.65)"/>
+  <path fill="#739154" d="M540 152q-159 31-222 30-86 7-148 66h370Z"/>
+  <path fill="#ecc58a" d="M350 180q-156 32-16 68h71q-197-40-55-68Z"/>
+  <path fill="#1b4944" d="M0 168q117 4 249 80H0ZM540 180q-53 2-173 68h173Z"/>
+  <use href="#cypress" transform="translate(502 205) scale(2.5)"/>
+  <use href="#cypress" transform="translate(469 208) scale(1.65)"/>
+  <path fill="none" stroke="#284945" stroke-linecap="round" stroke-width="2.5" d="M244 31q7 0 12 5 4-7 13-8m-56 15q6 0 9 4 4-5 9-5m92 7q9-1 14 5 3-7 12-8"/>
+  <path fill="url(#paper)" d="M0 0h138v248H0z"/>
+</svg>

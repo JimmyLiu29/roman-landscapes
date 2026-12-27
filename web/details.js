@@ -269,6 +269,18 @@ export function renderDetail(record,d,neighbors,select,focusRow,sourcesById,brow
   const title=element('h3',record.label.replace(/\s+/g,' ').trim());
   title.tabIndex=-1;
   root.append(title,element('small',record.kind+' · '+record.id));
+  // Older saved packages can stay active while a data update is pending.
+  if (d.render_kind==='history_event' && d.overview) {
+    const overview=element('section');
+    overview.className='event-overview';
+    overview.append(element('h4','Overview'),element('p',d.overview));
+    if (d.featured) {
+      const link=element('a','Read the featured story');
+      link.href='/stories.html#story-'+record.id.split(':')[1];
+      overview.append(link);
+    }
+    root.append(overview);
+  }
   const primary=element('div'), related=element('div');
   primary.className='record-primary'; related.className='record-related';
   root.append(primary,related);

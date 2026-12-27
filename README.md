@@ -5,14 +5,13 @@
 MIT covers original code and documentation. See [Third-party notices](THIRD-PARTY-NOTICES.md) for the data and browser libraries.
 
 - **Author**: Jimmy Liu
-- **Academic & Technical Guidance**: Fang, Xinjie and Classical Cat Digital Humanities Lab
 - **Live Atlas**: https://romanlandscapes.org
 
-## Atlas v0.3.4
+## Atlas v0.3.5
 
-Start with [How to Use the Atlas](docs/user-guide.md). Choose **Guide** in the atlas to open the offline guide and launch five sample tours.
+In [Featured Stories](docs/stories.md), young readers can explore ten turning points from the early Republic to the reign of Justinian. Each story opens its event on the map. All 324 event cards begin with an English overview of the people, choices and consequences behind the source record. The [User Guide](docs/user-guide.md) includes five sample tours.
 
-The v0.3.4 catalog contains 75,223 records from 16 active sources, including 23,385 economic evidence records and 324 historical events. Of 1,208 people, 414 have activity or event locations and 944 have biographical locations. The groups overlap by 150 people, leaving 794 with biographical locations only. The historical links reach 383 town nodes. The complete offline package occupies 57,106,792 bytes (54.5 MiB / 57.11 MB).
+The v0.3.5 catalog contains 75,223 records from 16 active sources, including 23,385 economic evidence records and 324 historical events. Of 1,208 people, 414 have activity or event locations and 944 have biographical locations. The groups overlap by 150 people, leaving 794 with biographical locations only. The historical links reach 383 town nodes. The complete offline package occupies 57,191,868 bytes (54.5 MiB / 57.19 MB).
 
 - **Dual Physical Base Maps (Natural Earth `10m`)**:
   - *Simple Geography*: High-contrast land and sea contours across `17°W–55°E, 15°N–63°N`.
@@ -41,7 +40,8 @@ Use `bin/acquire` (default `--scope all`) to verify the full inventory. Direct s
 - `web/` — Vanilla HTML, CSS, and JavaScript ES module application source (with vendored MapLibre GL `6.14.0` and PMTiles `4.5.0`).
 - `scripts/` — Deterministic data acquisition, coordinate transformation, PMTiles generation, verification, and local static server scripts.
 - `data/source-manifest.json` & `data/vendor-lock.json` — Pinned upstream dataset versions, SHA-256 checksums, row accounting, and reuse notices.
-- `docs/` — User guide (`user-guide.md`), data contract (`data-model.md`), dataset guide (`datasets.md`), and local build/verification runbook (`runbook.md`).
+- `data/historical-event-overviews.json` — Original historical narratives keyed by event ID.
+- `docs/` — Featured Stories (`stories.md`), user guide (`user-guide.md`), data contract (`data-model.md`), dataset guide (`datasets.md`), and local build/verification runbook (`runbook.md`).
 - `tests/` — Automated browser verification suites.
 
 ## Local Build & Verification

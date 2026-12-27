@@ -12,8 +12,8 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / 'web/index.html'
-VERSION = 'v0.3.4'
-ATLAS_LINK = re.compile(r'/(?:#[A-Za-z0-9_%:=-]+|(?:guide|methods)\.html(?:#[A-Za-z0-9_-]+)?)')
+VERSION = 'v0.3.5'
+ATLAS_LINK = re.compile(r'/(?:#[A-Za-z0-9_%:=-]+|(?:guide|methods|stories)\.html(?:#[A-Za-z0-9_-]+)?)')
 TOKEN = re.compile(r'`([^`]+)`|\*\*(.+?)\*\*|\*([^*]+)\*|\[([^\]]+)\]\(([^)]+)\)')
 
 
@@ -141,6 +141,53 @@ DOCUMENTS = ('README.md','docs/datasets.md','docs/data-model.md','docs/runbook.m
 NATURAL_NAMES = {'land':'Land','rivers':'Rivers and lake centerlines','lakes':'Lakes','relief':'Shaded relief'}
 
 
+def story_chapters():
+    """The map link at the end of each chapter also identifies its return link."""
+    intro, *sections = re.split(r'^## ', (ROOT/'docs/stories.md').read_text(), flags=re.M)
+    if not intro.startswith('# Featured Stories\n\n') or len(sections) != 10:
+        raise ValueError('Expected ten featured stories')
+    chapters = {}
+    for section in sections:
+        title, dateline, *paragraphs, link = section.strip().split('\n\n')
+        match = re.fullmatch(r'\[View on the Atlas Map\]\(\./#record=(wikidata:Q\d+)\)', link)
+        if not match or match[1] in chapters or not 250 <= len(' '.join(paragraphs).split()) <= 400:
+            raise ValueError('Check story length and unique event link in ' + title)
+        chapters[match[1]] = (title, dateline, paragraphs)
+    return intro.split('\n\n', 1)[1].strip(), chapters
+
+
+def stories_page(head, events):
+    intro, chapters = story_chapters()
+    if not chapters.keys() <= events.keys():
+        raise ValueError('A story must link to a mapped historical event')
+    art = (ROOT/'docs/story-landscape.svg').read_text().strip()
+    contents, cards = [], []
+    for i, (key, (title, dateline, paragraphs)) in enumerate(chapters.items(), 1):
+        anchor = 'story-' + key.split(':')[1]
+        contents.append(f'<li><a href="#{anchor}"><span>{i:02}</span>{escape(title)}</a></li>')
+        cards.extend([
+            f'<article id="{anchor}" aria-labelledby="{anchor}-title" tabindex="-1">',
+            f'<div class="story-date">Chapter {i:02} <span>{inline(dateline)}</span></div>',
+            f'<h2 id="{anchor}-title">{escape(title)}</h2>',
+            *(f'<p>{inline(p)}</p>' for p in paragraphs),
+            '<div class="story-end">',
+            f'<span>{escape(events[key])}</span>',
+            f'<a class="map-link" href="./#record={key}">View on the Atlas Map</a>',
+            '<a href="#chapters">All stories ↑</a></div></article>'])
+    return '\n'.join([
+        head, '<title>Featured Stories · Roman Landscapes</title>',
+        '<link rel="icon" href="./icon-192.png"><link rel="stylesheet" href="./style.css">',
+        '</head><body class="story-page"><main>',
+        '<nav class="reading-links" aria-label="Atlas"><a href="./">← Back to Atlas</a>'
+        '<a href="./guide.html">How to Use</a></nav>',
+        '<div class="story-cover"><div><span>Roman Landscapes · 509 BCE – 565 CE</span>',
+        f'<h1>Featured Stories</h1><p>{inline(intro)}</p></div>', art, '</div>',
+        '<div class="story-book"><nav aria-labelledby="chapters">',
+        '<h2 id="chapters" tabindex="-1">Choose a story</h2><ol>', *contents, '</ol></nav>',
+        '<div class="chapters">', *cards, '</div></div>',
+        '<a href="./">← Back to Atlas</a></main></body></html>', ''])
+
+
 def outputs(directory):
     release = json.loads((directory/'release.json').read_bytes())
     pack = directory/'packs'/release['id']
@@ -199,7 +246,7 @@ def outputs(directory):
     page = [head,
             '<title>Methods and sources · Roman Landscapes</title><link rel="icon" href="/icon-192.png"><link rel="stylesheet" href="/style.css"></head><body class="methods">',
             '<main><a href="/">← Back to Atlas</a><h1>Methods and sources</h1><nav aria-label="Page sections">',
-            '<a href="/guide.html">How to Use</a> · <a href="#about">About</a> · <a href="#sources">Sources</a> · <a href="#disclaimers">Source limits</a> · <a href="#guide">Dataset Guide</a></nav>',
+            '<a href="/guide.html">How to Use</a> · <a href="/stories.html">Featured Stories</a> · <a href="#about">About</a> · <a href="#sources">Sources</a> · <a href="#disclaimers">Source limits</a> · <a href="#guide">Dataset Guide</a></nav>',
             about, '<section id="sources"><h2>Sources and terms</h2><ol id="credits">', *credits, '</ol></section>',
             '<section id="disclaimers"><h2>Methods and source limits</h2>', *limitations, '</section>', guide, '</main></body></html>']
     footer = ('<nav class="footer-links" aria-label="Atlas reading"><a href="/guide.html">How to Use</a> · '
@@ -214,10 +261,13 @@ def outputs(directory):
         '<div id="mission-copy" tabindex="0" role="region" aria-label="Mission and attribution">'+mission+'</div>', files['web/index.html'], flags=re.S)
     assert replaced == 1
     files['web/methods.html'] = '\n'.join(page)+'\n'
+    files['web/stories.html'] = stories_page(head, {r['id']: r['label'] for r in records
+                                                   if r['render_kind'] == 'history_event' and 'events' in r['layers']})
     files['web/guide.html'] = '\n'.join([
         head, '<title>How to Use · Roman Landscapes</title><link rel="icon" href="/icon-192.png">',
         '<link rel="stylesheet" href="/style.css"></head><body class="methods guide-page">',
-        '<main><a href="/">← Back to Atlas</a><h1>How to Use Roman Landscapes</h1>',
+        '<main><div class="reading-links"><a href="/">← Back to Atlas</a>'
+        '<a class="stories-link" href="/stories.html">Featured Stories</a></div><h1>How to Use Roman Landscapes</h1>',
         user_guide, '</main></body></html>', ''])
     return files
 
@@ -230,6 +280,8 @@ def check(directory):
     html = (ROOT/'web/methods.html').read_text()
     assert html.count('<h3 id="about-chapter-') == 3 and 'href="/guide.html"' in html
     assert '<script' not in (ROOT/'web/guide.html').read_text()
+    stories = (ROOT/'web/stories.html').read_text()
+    assert '<script' not in stories and stories.count('>View on the Atlas Map</a>') == 10
     assert html.count('<h3 id="guide-chapter-') == 13 and html.count('>Source terms</a>') == 16
     assert all(f'id="{key}"' in html for key in ('about','guide','sources','disclaimers'))
     assert '<script' not in html and '258 relief tiles' in html and '394' in html

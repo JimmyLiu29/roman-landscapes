@@ -8,6 +8,8 @@ from foundation import ROOT, inside
 from atlas.fields import date_item, warnings
 
 SOURCE = 'wikidata-history'
+# Keep the two erroneous English labels in the source fields and search aliases.
+DISPLAY_TITLES = {'Q11908712': 'Battle of Emporion', 'Q1231697': 'Battle of Samarra (Maranga)'}
 CATEGORIES = {'events': 'Historical events', 'people': 'Historical people'}
 BIOGRAPHY = {'birthplace', 'deathplace', 'burial-place'}
 STRONG = {'documented', 'source-identifier'}
@@ -124,6 +126,20 @@ def read_inputs(source):
     return native['entities'], selection
 
 
+def read_overviews(event_ids):
+    path = ROOT / 'data/historical-event-overviews.json'
+    pairs = json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=list)
+    entries = dict(pairs)
+    if len(entries) != len(pairs) or entries.keys() != set(event_ids):
+        raise ValueError('Expected one overview per event ID in ' + path.name)
+    for key, text in entries.items():
+        if not isinstance(text, str) or not 70 <= len(text.split()) <= 130:
+            raise ValueError(f'Expected a 70–130 word overview for {key}')
+    if len(set(entries.values())) != len(entries):
+        raise ValueError('Duplicate event overview')
+    return entries
+
+
 def label(entity):
     return entity.get('labels', {}).get('en', {}).get('value') or next(iter(entity.get('labels', {}).values()), {}).get('value', entity['id'])
 
@@ -134,9 +150,14 @@ def points_geometry(points):
 
 
 def build_history(package, sources):
+    from render_docs import story_chapters
     source = sources[SOURCE]; entities, selection = read_inputs(source)
     lookup = {r['id']: r for r in package.catalog}
     rows = selection['records']; selected_events = {r['id']: r for r in rows['events']}
+    overviews = read_overviews('wikidata:' + q for q in selected_events)
+    _, featured = story_chapters()
+    if not featured.keys() <= overviews.keys():
+        raise ValueError('Unknown story event in docs/stories.md')
     statement_index = {s['id']: {'Entity': q, 'Revision': e['lastrevid'], 'Property': prop, 'Statement': s}
                        for q, e in entities.items() for prop, claims in e.get('claims', {}).items() for s in claims}
     crosswalks = {(c['entity'], c['node']): c for c in selection['town_crosswalks']}
@@ -235,7 +256,9 @@ def build_history(package, sources):
                 cohorts['biography_only'] += 'people' not in geometries
                 summary['Associations'] = 'Activity / events and birth / death / burial' if len(geometries) == 2 else 'Activity / events' if 'people' in geometries else 'Birth / death / burial only'
             aliases = [q] + [a['value'] for lang in ('en', 'la') for a in e.get('aliases', {}).get(lang, [])]
-            record, detail = package.add('wikidata:' + q, row['label'], SOURCE,
+            if q in DISPLAY_TITLES:
+                aliases.append(row['label'])
+            record, detail = package.add('wikidata:' + q, DISPLAY_TITLES.get(q, row['label']), SOURCE,
                 'Historical event' if kind == 'events' else 'Historical person', e, geometry,
                 aliases=aliases, layer='events' if kind == 'events' else None, category=CATEGORIES[kind], summary=summary,
                 search_terms=' '.join(dict.fromkeys(lookup[l['node']]['label'] for l in links)),
@@ -245,6 +268,9 @@ def build_history(package, sources):
             record['meta'] = preview
             if kind == 'events':
                 geometries = {'events': geometry}
+                detail['overview'] = overviews[record['id']]
+                if record['id'] in featured:
+                    detail['featured'] = True
             detail['occurrences'] = {layer: {'geometry': geom, 'position_basis': mode}
                                      for layer, geom in geometries.items()}
             detail['dates'] = dates

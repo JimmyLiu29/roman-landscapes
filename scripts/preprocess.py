@@ -14,10 +14,13 @@ from atlas.fields import warnings
 from foundation import BOUNDS, SOURCES, gzip_payload, cities, roads, maritime
 from inputs import acquire
 from pipeline import VIEW_BOUNDS, physical_vectors, relief_tiles
+from public_text import DATA_CJK
 
 
 def encoded(value):
-    return json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(',', ':')).encode()
+    text = json.dumps(value, sort_keys=True, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
+    # Keep multilingual source fields lossless, including supplementary characters.
+    return DATA_CJK.sub(lambda m: json.dumps(m[0], ensure_ascii=True)[1:-1], text).encode()
 
 
 def write(path, value):

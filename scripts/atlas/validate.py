@@ -9,6 +9,7 @@ import re
 
 from atlas.accounts import Accounts
 from atlas.fields import WARNING_CATALOG
+from atlas.history import read_overviews
 from atlas.model import ARCHIVES, GROUPS, LAYERS, RENDER_KINDS, ROAD_TYPES, bounds, shard_size
 
 COUNTS = dict(zip(('hanson-cities','itinere','orbis-maritime','pleiades','oxford-mines','oxford-shipwrecks',
@@ -27,7 +28,7 @@ PAYLOAD = {
     'economy_karanis_transaction': 'summary dates notes warnings geometry_note',
     'economy_press_group': 'summary dates notes warnings', 'economy_quarry': 'summary notes warnings',
     'economy_water_reference': 'summary dates notes warnings', 'economy_document_place': 'notes',
-    'source_note': 'notes', 'history_event': 'occurrences geometry summary dates source_url history_selection history_links tables notes warnings',
+    'source_note': 'notes', 'history_event': 'overview occurrences geometry summary dates source_url history_selection history_links tables notes warnings',
     'history_person': 'occurrences geometry summary dates source_url history_selection history_links tables notes warnings',
 }
 STATUSES = {'mapped','selected_only','missing_coordinate','placeholder_zero','outside_map_bounds','no_representative_coordinate','archive_only'}
@@ -115,6 +116,8 @@ def verify_pack(out, reports=None):
     assert Counter(r['source'] for r in rows) == COUNTS
     assert rows == sorted(rows, key=lambda r:(r['source'],r['source_order'],r['id']))
     index = {r['id']:r for r in rows}
+    overviews = read_overviews(r['id'] for r in rows if r['render_kind'] == 'history_event')
+    featured = set()
     assert len(index) == len(rows) == 75223
     assert {r['render_kind'] for r in rows} == RENDER_KINDS == set(PAYLOAD)
     features = {}
@@ -188,6 +191,12 @@ def verify_pack(out, reports=None):
                     assert not re.search(r'\d[Ee]-\d|\.\d{10,}', str(value)), (d["id"], value)
             assert d['id'] == key and d['render_kind'] == kind and 'native' in d
             assert set(PAYLOAD[kind].split()) <= d.keys(), (key, kind)
+            if kind == 'history_event':
+                assert d['overview'] == overviews[key], key
+                if d.get('featured'):
+                    featured.add(key)
+            else:
+                assert 'overview' not in d and 'featured' not in d
             assert 'position_basis' not in d and 'history_geometries' not in d
             status = d['geometry_status']
             statuses[r['source']][status] += 1
@@ -220,6 +229,9 @@ def verify_pack(out, reports=None):
                                for snak in parent['qualifiers'][item['key']])
             for e in d.get('dated_supporting_events', []):
                 check_dates(e['dates'])
+    from render_docs import story_chapters
+    _, chapters = story_chapters()
+    assert featured == chapters.keys()
     accounts.finish(reports, sources)
     assert not features and notices['water_archive_only']==622 and notices['shipwrecks_approximate_coords']==1818
     assert notices.get('water_lost_greek', 0) == 0
