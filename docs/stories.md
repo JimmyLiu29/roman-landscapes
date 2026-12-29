@@ -6,6 +6,8 @@ A bridge about to break. An elephant on a mountain path. A room hidden for centu
 
 *508 BCE · Rome*
 
+![Horatius braces his shield against the approaching soldiers as two Romans chop through the bridge behind him.](../web/images/stories/story-01.webp "Follow the falling plank. How will Horatius get back to Rome now?")
+
 Imagine you are standing on a wooden bridge. Behind you, a dozen people are swinging axes at it. They are your friends. You have just asked them to chop faster.
 
 That is the spot a Roman named Horatius found himself in, according to a story told in Rome for hundreds of years.
@@ -30,6 +32,8 @@ We do know why the river mattered. Take away the bridge and a short run becomes 
 
 *218–201 BCE · From Spain to Italy*
 
+![Hannibal points to green plains below the clouds as two elephants pick their way along a snowy ledge.](../web/images/stories/story-02.webp "Look at the elephant’s front foot. How wide would you make the trail?")
+
 An elephant needs a great deal of food on an ordinary day. Now put it halfway up a snowy mountain, on a trail barely wide enough for a horse. Where do you find its next meal?
 
 In 218 BCE a Carthaginian general named Hannibal had that problem many times over. He was taking an army from Spain to Italy. With him went thousands of soldiers, horses, pack animals and a herd of elephants.
@@ -51,6 +55,8 @@ Hannibal had found an astonishing way into Italy. Keeping an army there turned o
 ## The claw over the harbor
 
 *214–212 BCE · Syracuse*
+
+![A hook hanging from a wooden beam lifts the bow of a Roman galley while Archimedes watches from the sea wall.](../web/images/stories/story-03.webp "Trace the chain up to the beam. What happens to the ship if the men on the wall push their end down?")
 
 The Roman sailors had a clever idea. Tie two warships together, lay a huge ladder across them and row up to the sea wall of Syracuse. Raise the ladder, rest it on the wall and send soldiers straight into the city.
 
@@ -75,6 +81,8 @@ The city fell in stages. Archimedes was killed during the capture. His ideas sur
 ## A petition for Caesar
 
 *15 March 44 BCE · Rome*
+
+![Senators surround Caesar. One offers a rolled petition while another takes hold of his toga.](../web/images/stories/story-04.webp "One hand offers a scroll. Can you spot the hand that gives the signal?")
 
 A group of senators gathered around Julius Caesar. One of them held a request. Would Caesar let his brother, who had been sent away from Rome, come home?
 
@@ -102,6 +110,8 @@ The plotters had prepared for the moment when a senator grabbed a toga. They had
 
 *2 September 31 BCE · Actium*
 
+![A low rowing galley slips between two high warships as a ship with a golden sail heads out to sea.](../web/images/stories/story-05.webp "Which ship would you choose for a tight turn? Which would you take across the open sea?")
+
 The first clue was the sails.
 
 In a sea battle, rowers did most of the work. Oars let a captain turn quickly, back away or charge. Heavy sails and the poles that held them up could stay safely on shore.
@@ -128,6 +138,8 @@ Behind them, ships still locked in battle had little hope of getting away. Octav
 
 *60 or 61 CE · Londinium*
 
+![Boudica gestures toward burning timber houses by the Thames. A band of red soil below holds broken pottery and charred wood.](../web/images/stories/story-06.webp "Imagine the houses are gone. What could the broken bowl tell you about the people who lived here?")
+
 Under busy streets in London, archaeologists sometimes find a stripe of red and black earth. In it they have found pieces of pottery, burned grain and clay baked hard by a terrible fire.
 
 That stripe was once somebody’s neighborhood.
@@ -152,6 +164,8 @@ We know most of Boudica’s story from writers on the Roman side. No account wri
 
 *Around 256 CE · Dura-Europos*
 
+![A soldier tips earth over a painted room at Dura-Europos. In a second scene, people flee Pompeii as Vesuvius erupts.](../web/images/stories/story-07.webp "Two towns, two ways to bury a painting. At Dura-Europos, soldiers piled up earth. At Pompeii, ash fell from Vesuvius.")
+
 If you wanted to save a beautiful painting, would you cover it with a mountain of dirt?
 
 That is how a room full of pictures survived at Dura-Europos. And the people who buried it had something quite different on their minds.
@@ -173,6 +187,8 @@ More than sixteen hundred years later, archaeologists digging through the earth 
 ## What did Constantine see?
 
 *28 October 312 CE · Rome*
+
+![Constantine shades his eyes as he and his soldiers look up at a cross of light above the sun near the Milvian Bridge.](../web/images/stories/story-08.webp "This picture follows the story told by Eusebius. What would you draw if you followed Lactantius instead?")
 
 Two writers tell a story about the same emperor and the same battle. One describes a dream in the night. The other describes a sign in the sky in broad daylight.
 
@@ -198,6 +214,8 @@ The bridge is still there. We can cross it, measure it and look down at the rive
 
 *476 CE · Ravenna*
 
+![Young Romulus holds out a jeweled diadem to Odoacer beside an empty throne overlooking the marshes of Ravenna.](../web/images/stories/story-09.webp "Look past the jewels to the empty seat. Who will sit there next?")
+
 The boy had two enormous names to live up to. Romulus was the legendary founder of Rome. Augustus was its first emperor.
 
 Put them together and you got Romulus Augustus, a boy who had been emperor for less than a year when an army came to take his job away.
@@ -221,6 +239,8 @@ People still walked on Roman roads the next morning. Courts still used Roman law
 ## When rivals shouted together
 
 *January 532 CE · Constantinople*
+
+![Blue and Green charioteers race below rival fans who turn toward Emperor Justinian in his box.](../web/images/stories/story-10.webp "The horses are racing to the right. Where are the fans looking?")
 
 At the chariot races in Constantinople, you could tell who was winning with your eyes closed. If the Blues took the lead, one part of the stadium roared. If the Greens swept past on a turn, another part answered.
 

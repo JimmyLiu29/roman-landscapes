@@ -1,6 +1,146 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css?v=b3505bbc1460b752">
 <title>Featured Stories · Roman Landscapes</title>
-<link rel="icon" href="./icon-192.png"><link rel="stylesheet" href="./style.css">
+<link rel="icon" href="./icon-192.png">
+<style>:root {
+  color-scheme: light;
+  --ink: #193d41;
+  --muted: #536567;
+  --line: #d2d9d4;
+  --paper: #faf9f5;
+  font: 15px/1.5 system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+h1, h2, legend { font-family: Georgia, serif; font-weight: 500; }
+h1 { margin: 0; font-size: 38px; letter-spacing: -.05em; line-height: 1.12; }
+h2, legend { font-size: 24px; line-height: 1.2; margin: 0 0 15px; padding: 0; }
+a { color: #265f65; }
+:focus-visible { outline: 3px solid #956232; outline-offset: 2px; }
+
+
+.search-heading,.mission-actions,.reading-links,.story-end {
+  display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap
+}
+.search-heading {grid-column:1/-1}
+.stories-link,.map-link {
+  display:inline-flex;align-items:center;justify-content:center;min-height:40px;
+  padding:6px 12px;border-radius:5px;background:#924327;color:white;
+  font:650 13px/1.4 system-ui,sans-serif;text-decoration:none
+}
+.stories-link:hover,.story-page .map-link:hover,.guide-page .stories-link:hover {background:#71321b;color:white}
+#open-stories {min-height:24px;padding:2px 9px;font-size:12px}
+.reading-links {font:600 14px/1.4 system-ui,sans-serif;margin-bottom:18px}
+.reading-links a,.story-end a,.story-page main>a {display:inline-flex;align-items:center;min-height:44px}
+.event-overview {
+  border-left:3px solid #ad5833;padding:12px 18px;background:#faf1dd;margin:8px 0 12px;
+  font:17px/1.55 Georgia,serif;color:#213936
+}
+.event-overview h4,.story-date,.story-cover span {
+  color:#86381e;font:700 12px/1.5 system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;margin:0
+}
+.event-overview p {margin:4px 0}
+.event-overview a {font:650 14px/1.5 system-ui,sans-serif}
+
+/* Each chapter and its map link work without JavaScript. */
+.story-page main {
+  width:min(1360px,100%);margin:auto;padding:12px clamp(16px,3vw,36px) 48px;
+  display:block;height:auto;overflow-wrap:anywhere
+}
+.story-page .reading-links {margin-bottom:8px}
+.story-cover {
+  background:#f8ecd2;border-radius:14px;overflow:hidden;display:grid;
+  grid-template-columns:1.2fr 1fr;align-items:center
+}
+.story-cover div {padding:20px 0 20px clamp(24px,3vw,40px)}
+.story-cover h1 {font-size:clamp(42px,5.4vw,58px);margin:6px 0 12px}
+.story-cover p {max-width:56ch;margin:0;font:19px/1.45 Georgia,serif;text-wrap:pretty}
+.story-cover svg {place-self:end;display:block;width:min(100%,450px)}
+.story-book {
+  display:grid;grid-template-columns:minmax(0,1fr);
+  gap:clamp(24px,2.5vw,36px);align-items:start;margin-top:24px
+}
+.story-book h2,.chapters article {scroll-margin-top:18px}
+.story-book nav h2 {font-size:26px;letter-spacing:-.025em;margin-bottom:12px}
+.story-book ol {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px;
+  list-style:none;padding:0;margin:0
+}
+.story-book li {border-top:1px solid var(--line)}
+.story-book li a {
+  display:flex;align-items:center;gap:12px;padding:8px 4px;min-height:44px;
+  font:600 14px/1.35 system-ui,sans-serif;color:var(--ink);text-decoration:none
+}
+.story-book li span {flex:none;white-space:nowrap;font:italic 19px/1.25 Georgia,serif;color:#924327}
+.story-book li a:hover {background:#f8ecd2;text-decoration:underline}
+.chapters article {
+  margin:0 0 32px;padding:clamp(24px,2.6vw,36px);border:1px solid #deded3;
+  border-radius:12px;background:#fffefa;box-shadow:0 3px 8px #193d4107
+}
+.chapters article:target {border-color:#bc7952}
+.story-date {display:flex;align-items:center;gap:4px 14px;flex-wrap:wrap}
+.story-date span {font-size:14px;text-transform:none;letter-spacing:0;color:var(--muted)}
+.story-date em {font-style:normal;font-weight:500}
+.chapters h2 {margin:10px 0 20px;font-size:clamp(32px,3.6vw,44px);line-height:1.1;letter-spacing:-.03em}
+.story-art {margin:0 auto 22px;max-width:600px}
+.story-art img {
+  display:block;width:100%;height:auto;border-radius:4px;
+  background:#f8ecd2;box-shadow:0 2px 6px #54290824
+}
+.story-art figcaption {
+  margin:12px auto 0;max-width:42ch;text-align:center;
+  font:italic 17px/1.4 Georgia,serif;color:#73391f;text-wrap:pretty
+}
+.chapters p {margin:0 0 1em;color:#203936;font:19px/1.65 Georgia,serif}
+.chapters p:first-of-type::first-letter {float:left;font:3.2em/.9 Georgia,serif;color:#924327;margin:.08em .1em 0 0}
+.story-end {border-top:1px solid var(--line);padding-top:16px;font:600 14px/1.45 system-ui,sans-serif}
+.story-end span {flex-basis:100%;color:var(--muted);font-weight:500}
+@media (min-width:860px) {
+  .story-reading {
+    display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);
+    align-items:start;gap:clamp(24px,2.5vw,36px)
+  }
+  .story-art {grid-column:2;grid-row:1;margin:4px 0 0}
+  .story-prose {grid-column:1;grid-row:1}
+}
+@media (min-width:860px) and (min-height:540px) {
+  .story-art {position:sticky;top:clamp(24px,10vh,96px)}
+}
+@media (min-width:1140px) {
+  .story-book {grid-template-columns:21% minmax(0,1fr)}
+  .story-book ol {display:block}
+}
+@media (min-width:1140px) and (min-height:660px) {
+  .story-book nav {position:sticky;top:16px;max-height:calc(100dvh - 32px);overflow:auto}
+}
+@media (max-width:740px) {
+  #open-stories {min-height:44px}
+  .mission-actions {width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .mission-actions :is(button,.stories-link) {width:100%;min-height:44px;font-size:12px;padding-inline:9px}
+  .story-page main {padding-top:4px}
+  .story-page .reading-links {margin-bottom:2px}
+  .story-cover {display:block}
+  .story-cover div {padding:16px 16px 18px}
+  .story-cover span,.story-date {font-size:11px}
+  .story-cover h1 {font-size:clamp(34px,10vw,48px);margin:2px 0 8px}
+  .story-cover p {font-size:17px;line-height:1.35}
+  .story-cover svg {display:none}
+  .story-book {margin-top:18px;gap:16px}
+  .story-book ol {column-gap:12px}
+  .story-book nav h2 {margin-bottom:8px}
+  .story-book li a {font-size:13px;gap:7px;padding:5px 0}
+  .chapters article {padding:18px 16px;margin-bottom:20px}
+  .chapters h2 {margin:6px 0 14px;text-wrap:balance}
+  .chapters p {font-size:18px;line-height:1.55}
+  .story-end {font-size:13px}
+  .event-overview {padding:10px 12px}
+}
+@media (max-width:359px) {
+  .story-book ol {grid-template-columns:1fr}
+  .mission-actions :is(button,.stories-link) {padding-inline:6px}
+}
+</style>
 </head><body class="story-page"><main>
 <nav class="reading-links" aria-label="Atlas"><a href="./">← Back to Atlas</a><a href="./guide.html">How to Use</a></nav>
 <div class="story-cover"><div><span>Roman Landscapes · 509 BCE – 565 CE</span>
@@ -75,6 +215,11 @@
 <article id="story-Q17354928" aria-labelledby="story-Q17354928-title" tabindex="-1">
 <div class="story-date">Chapter 01 <span><em>508 BCE · Rome</em></span></div>
 <h2 id="story-Q17354928-title">The last plank</h2>
+<div class="story-reading">
+<figure class="story-art">
+<img src="./images/stories/story-01.webp" alt="Horatius braces his shield against the approaching soldiers as two Romans chop through the bridge behind him." width="810" height="540" loading="eager">
+<figcaption>Follow the falling plank. How will Horatius get back to Rome now?</figcaption></figure>
+<div class="story-prose">
 <p>Imagine you are standing on a wooden bridge. Behind you, a dozen people are swinging axes at it. They are your friends. You have just asked them to chop faster.</p>
 <p>That is the spot a Roman named Horatius found himself in, according to a story told in Rome for hundreds of years.</p>
 <p>The Romans had driven out their king. Now Lars Porsenna, ruler of the Etruscan city of Clusium, was marching toward them. The Romans feared he would put the old king back on the throne. His soldiers had already taken the hill across the Tiber. People raced down the slope, over the bridge and into Rome.</p>
@@ -84,6 +229,7 @@
 <p>Then came the crash. The bridge had fallen. How was he going to get home?</p>
 <p>In the version that Roman children loved, Horatius asked the river god to look after him, jumped in wearing his armor and swam back to his cheering neighbors. One ancient writer gave the story a sadder ending. We cannot know exactly what happened on that bridge.</p>
 <p>We do know why the river mattered. Take away the bridge and a short run becomes a dangerous crossing. A few people with axes could buy a whole city time. Rome and Porsenna eventually made peace, and the old king never returned to power.</p>
+</div></div>
 <div class="story-end">
 <span>Siege of Rome</span>
 <a class="map-link" href="./#record=wikidata:Q17354928">View on the Atlas Map</a>
@@ -91,6 +237,11 @@
 <article id="story-Q6271" aria-labelledby="story-Q6271-title" tabindex="-1">
 <div class="story-date">Chapter 02 <span><em>218–201 BCE · From Spain to Italy</em></span></div>
 <h2 id="story-Q6271-title">Elephants above the clouds</h2>
+<div class="story-reading">
+<figure class="story-art">
+<img src="./images/stories/story-02.webp" alt="Hannibal points to green plains below the clouds as two elephants pick their way along a snowy ledge." width="810" height="540" loading="lazy">
+<figcaption>Look at the elephant’s front foot. How wide would you make the trail?</figcaption></figure>
+<div class="story-prose">
 <p>An elephant needs a great deal of food on an ordinary day. Now put it halfway up a snowy mountain, on a trail barely wide enough for a horse. Where do you find its next meal?</p>
 <p>In 218 BCE a Carthaginian general named Hannibal had that problem many times over. He was taking an army from Spain to Italy. With him went thousands of soldiers, horses, pack animals and a herd of elephants.</p>
 <p>Carthage was a city in North Africa. Its great rival, Rome, lay across the sea. The two powers had already fought one long war, and Rome had built a powerful navy. Hannibal had a surprise in mind. He would come by land, over the Alps.</p>
@@ -99,6 +250,7 @@
 <p>So why does the map take you to Emporiae, a seaside town in Spain?</p>
 <p>While Hannibal was crossing the mountains, Roman soldiers sailed west and landed there. They could attack the places that sent Hannibal money and fresh troops. Years later a Roman commander named Scipio crossed to Africa, and Hannibal had to race home. Scipio and his Numidian ally Masinissa defeated him at Zama.</p>
 <p>Hannibal had found an astonishing way into Italy. Keeping an army there turned out to be the harder puzzle.</p>
+</div></div>
 <div class="story-end">
 <span>Second Punic War</span>
 <a class="map-link" href="./#record=wikidata:Q6271">View on the Atlas Map</a>
@@ -106,6 +258,11 @@
 <article id="story-Q533090" aria-labelledby="story-Q533090-title" tabindex="-1">
 <div class="story-date">Chapter 03 <span><em>214–212 BCE · Syracuse</em></span></div>
 <h2 id="story-Q533090-title">The claw over the harbor</h2>
+<div class="story-reading">
+<figure class="story-art">
+<img src="./images/stories/story-03.webp" alt="A hook hanging from a wooden beam lifts the bow of a Roman galley while Archimedes watches from the sea wall." width="810" height="540" loading="lazy">
+<figcaption>Trace the chain up to the beam. What happens to the ship if the men on the wall push their end down?</figcaption></figure>
+<div class="story-prose">
 <p>The Roman sailors had a clever idea. Tie two warships together, lay a huge ladder across them and row up to the sea wall of Syracuse. Raise the ladder, rest it on the wall and send soldiers straight into the city.</p>
 <p>Someone on top of that wall had been thinking about ladders too.</p>
 <p>His name was Archimedes. He lived in Syracuse, a Greek city on the island of Sicily. He loved working out how circles, floating objects and machines behaved. When Syracuse sided with Carthage in its war against Rome, the city needed every bit of his cleverness.</p>
@@ -115,6 +272,7 @@
 <p>We have no drawing by Archimedes to show exactly what the machine looked like. But the Romans certainly had trouble getting near the walls. Their commander, Marcellus, changed his plan. His army would surround Syracuse and wait.</p>
 <p>Months passed. Then Roman scouts found a stretch of wall they thought they could climb. During a festival, when the guards were less watchful, soldiers went up their ladders in the dark.</p>
 <p>The city fell in stages. Archimedes was killed during the capture. His ideas survived in books copied by hand over many centuries. Next time you push open a door, you can feel one of them at work.</p>
+</div></div>
 <div class="story-end">
 <span>Siege of Syracuse</span>
 <a class="map-link" href="./#record=wikidata:Q533090">View on the Atlas Map</a>
@@ -122,6 +280,11 @@
 <article id="story-Q1025466" aria-labelledby="story-Q1025466-title" tabindex="-1">
 <div class="story-date">Chapter 04 <span><em>15 March 44 BCE · Rome</em></span></div>
 <h2 id="story-Q1025466-title">A petition for Caesar</h2>
+<div class="story-reading">
+<figure class="story-art">
+<img src="./images/stories/story-04.webp" alt="Senators surround Caesar. One offers a rolled petition while another takes hold of his toga." width="810" height="540" loading="lazy">
+<figcaption>One hand offers a scroll. Can you spot the hand that gives the signal?</figcaption></figure>
+<div class="story-prose">
 <p>A group of senators gathered around Julius Caesar. One of them held a request. Would Caesar let his brother, who had been sent away from Rome, come home?</p>
 <p>It looked like an ordinary piece of government business. Then the senator grabbed Caesar’s toga.</p>
 <p>The tug was a signal.</p>
@@ -132,6 +295,7 @@
 <p>When the tug came, the attackers pulled out knives. The other senators scattered. Within minutes Caesar was dead.</p>
 <p>The plotters believed they had saved the Republic, Rome’s system of elected officials and shared government. But when they called on the people to celebrate, there was no great cheer. Shops closed. Families hurried indoors. Who would command Caesar’s soldiers? Who would rule tomorrow?</p>
 <p>The plotters had prepared for the moment when a senator grabbed a toga. They had no good answer for the morning after. More civil wars followed, and the young man Caesar had adopted as his son eventually ruled Rome as Augustus, its first emperor.</p>
+</div></div>
 <div class="story-end">
 <span>assassination of Julius Caesar</span>
 <a class="map-link" href="./#record=wikidata:Q1025466">View on the Atlas Map</a>
@@ -139,6 +303,11 @@
 <article id="story-Q160387" aria-labelledby="story-Q160387-title" tabindex="-1">
 <div class="story-date">Chapter 05 <span><em>2 September 31 BCE · Actium</em></span></div>
 <h2 id="story-Q160387-title">A gap in the ships</h2>
+<div class="story-reading">
+<figure class="story-art">
+<img src="./images/stories/story-05.webp" alt="A low rowing galley slips between two high warships as a ship with a golden sail heads out to sea." width="810" height="540" loading="lazy">
+<figcaption>Which ship would you choose for a tight turn? Which would you take across the open sea?</figcaption></figure>
+<div class="story-prose">
 <p>The first clue was the sails.</p>
 <p>In a sea battle, rowers did most of the work. Oars let a captain turn quickly, back away or charge. Heavy sails and the poles that held them up could stay safely on shore.</p>
 <p>So why were the crews in Mark Antony’s fleet taking their sails along?</p>
@@ -149,6 +318,7 @@
 <p>Cleopatra’s squadron slipped through the fighting, raised sail and headed out to sea. Antony changed ships and followed. A good wind could carry them all the way to safety in Egypt.</p>
 <p>Had the two leaders planned an escape from the start? Historians still argue about that. Those sails are one reason to think they had at least prepared for the possibility.</p>
 <p>Behind them, ships still locked in battle had little hope of getting away. Octavian won, and the army Antony had left on land soon surrendered too. Within a year Octavian took Egypt. Soon the Senate would give him the name Augustus, and Rome would have its first emperor.</p>
+</div></div>
 <div class="story-end">
 <span>Battle of Actium</span>
 <a class="map-link" href="./#record=wikidata:Q160387">View on the Atlas Map</a>
@@ -156,6 +326,11 @@
 <article id="story-Q56346643" aria-labelledby="story-Q56346643-title" tabindex="-1">
 <div class="story-date">Chapter 06 <span><em>60 or 61 CE · Londinium</em></span></div>
 <h2 id="story-Q56346643-title">A red stripe under London</h2>
+<div class="story-reading">
+<figure class="story-art">
+<img src="./images/stories/story-06.webp" alt="Boudica gestures toward burning timber houses by the Thames. A band of red soil below holds broken pottery and charred wood." width="810" height="540" loading="lazy">
+<figcaption>Imagine the houses are gone. What could the broken bowl tell you about the people who lived here?</figcaption></figure>
+<div class="story-prose">
 <p>Under busy streets in London, archaeologists sometimes find a stripe of red and black earth. In it they have found pieces of pottery, burned grain and clay baked hard by a terrible fire.</p>
 <p>That stripe was once somebody’s neighborhood.</p>
 <p>Nearly two thousand years ago the Romans called the young town Londinium. Boats brought goods up the Thames. Traders weighed coins, stacked bowls and stored food in wooden buildings. The town had plenty of customers and very little protection.</p>
@@ -165,6 +340,7 @@
 <p>He ordered a retreat. People who could keep up went with the soldiers. Many others stayed behind.</p>
 <p>Boudica’s army entered Londinium. The rebels killed inhabitants and set buildings on fire. The governor later gathered enough troops to defeat them, but the homes, workshops and warehouses were gone.</p>
 <p>We know most of Boudica’s story from writers on the Roman side. No account written by her survives. The soil gives us a different kind of evidence. Above the burned stripe, archaeologists find new floors and new streets. People came back to build another town on the same bend in the river.</p>
+</div></div>
 <div class="story-end">
 <span>Battle of Londinium</span>
 <a class="map-link" href="./#record=wikidata:Q56346643">View on the Atlas Map</a>
@@ -172,6 +348,11 @@
 <article id="story-Q1125035" aria-labelledby="story-Q1125035-title" tabindex="-1">
 <div class="story-date">Chapter 07 <span><em>Around 256 CE · Dura-Europos</em></span></div>
 <h2 id="story-Q1125035-title">The room inside the wall</h2>
+<div class="story-reading">
+<figure class="story-art">
+<img src="./images/stories/story-07.webp" alt="A soldier tips earth over a painted room at Dura-Europos. In a second scene, people flee Pompeii as Vesuvius erupts." width="810" height="540" loading="lazy">
+<figcaption>Two towns, two ways to bury a painting. At Dura-Europos, soldiers piled up earth. At Pompeii, ash fell from Vesuvius.</figcaption></figure>
+<div class="story-prose">
 <p>If you wanted to save a beautiful painting, would you cover it with a mountain of dirt?</p>
 <p>That is how a room full of pictures survived at Dura-Europos. And the people who buried it had something quite different on their minds.</p>
 <p>Find the town on the map. On one side, a steep drop leads down to the Euphrates River. Deep gullies protected two more sides. But to the west stretched open ground. An army could walk right up to the walls.</p>
@@ -180,6 +361,7 @@
 <p>The Roman defenders needed to make the west wall thicker, fast. They piled up earth on the inside. The houses and meeting places built against the wall disappeared under the slope. The pictures vanished into the dark.</p>
 <p>The fighting went underground. The defenders dug tunnels of their own, but they could not save Dura. The Persians took the town, and its streets emptied.</p>
 <p>More than sixteen hundred years later, archaeologists digging through the earth near the wall saw patches of color. There were faces, robes, horses, the river and the baby. The heavy earth that failed to save a city had kept its paintings safe from sunlight, wind and rain.</p>
+</div></div>
 <div class="story-end">
 <span>Siege of Dura-Europos</span>
 <a class="map-link" href="./#record=wikidata:Q1125035">View on the Atlas Map</a>
@@ -187,6 +369,11 @@
 <article id="story-Q339321" aria-labelledby="story-Q339321-title" tabindex="-1">
 <div class="story-date">Chapter 08 <span><em>28 October 312 CE · Rome</em></span></div>
 <h2 id="story-Q339321-title">What did Constantine see?</h2>
+<div class="story-reading">
+<figure class="story-art">
+<img src="./images/stories/story-08.webp" alt="Constantine shades his eyes as he and his soldiers look up at a cross of light above the sun near the Milvian Bridge." width="810" height="540" loading="lazy">
+<figcaption>This picture follows the story told by Eusebius. What would you draw if you followed Lactantius instead?</figcaption></figure>
+<div class="story-prose">
 <p>Two writers tell a story about the same emperor and the same battle. One describes a dream in the night. The other describes a sign in the sky in broad daylight.</p>
 <p>How can we decide what to believe?</p>
 <p>Start with the river. In October 312 CE, Constantine and his army came down the road from northern Italy. Across the Tiber stood Rome, with high walls, heavy gates and plenty of soldiers. His rival Maxentius controlled the city. Both men called themselves Roman emperor.</p>
@@ -196,6 +383,7 @@
 <p>Lactantius wrote that a dream told Constantine to put a heavenly sign on his soldiers’ shields. Years later Eusebius described a bright cross above the sun and a message promising victory. He said he heard the story from Constantine himself.</p>
 <p>Both writers were Christians. They wanted readers to understand why the victorious emperor had come to favor their faith. Until recently, Roman officials had punished some people just for being Christians. Now an emperor was helping them build churches.</p>
 <p>The bridge is still there. We can cross it, measure it and look down at the river. To understand what went through Constantine’s mind, we have to compare the stories people told and ask how each person came to tell one.</p>
+</div></div>
 <div class="story-end">
 <span>Battle of the Milvian Bridge</span>
 <a class="map-link" href="./#record=wikidata:Q339321">View on the Atlas Map</a>
@@ -203,6 +391,11 @@
 <article id="story-Q4350094" aria-labelledby="story-Q4350094-title" tabindex="-1">
 <div class="story-date">Chapter 09 <span><em>476 CE · Ravenna</em></span></div>
 <h2 id="story-Q4350094-title">The boy who lost a crown</h2>
+<div class="story-reading">
+<figure class="story-art">
+<img src="./images/stories/story-09.webp" alt="Young Romulus holds out a jeweled diadem to Odoacer beside an empty throne overlooking the marshes of Ravenna." width="810" height="540" loading="lazy">
+<figcaption>Look past the jewels to the empty seat. Who will sit there next?</figcaption></figure>
+<div class="story-prose">
 <p>The boy had two enormous names to live up to. Romulus was the legendary founder of Rome. Augustus was its first emperor.</p>
 <p>Put them together and you got Romulus Augustus, a boy who had been emperor for less than a year when an army came to take his job away.</p>
 <p>He lived at Ravenna, a city of marshes and waterways near the Adriatic Sea. The western Roman court had moved there because it was easier to defend than Rome. The person who really gave the orders was the boy’s father, a general named Orestes.</p>
@@ -212,6 +405,7 @@
 <p>Odoacer let him live. According to one account, he even gave him money to live on and sent him to a grand house by the sea. The imperial badges of office went on a different journey, across the water to Emperor Zeno in Constantinople.</p>
 <p>For years, when a western emperor lost his throne, somebody else had hurried to sit on it. This time Odoacer left it empty. He would govern Italy as king.</p>
 <p>People still walked on Roman roads the next morning. Courts still used Roman laws. In the east, Roman emperors would rule for centuries. Yet the year 476 appears in history books as the end of the Western Roman Empire. One way to spot an ending is to look for the thing that usually happens next and suddenly doesn’t.</p>
+</div></div>
 <div class="story-end">
 <span>Deposition of Romulus Augustulus</span>
 <a class="map-link" href="./#record=wikidata:Q4350094">View on the Atlas Map</a>
@@ -219,6 +413,11 @@
 <article id="story-Q162665" aria-labelledby="story-Q162665-title" tabindex="-1">
 <div class="story-date">Chapter 10 <span><em>January 532 CE · Constantinople</em></span></div>
 <h2 id="story-Q162665-title">When rivals shouted together</h2>
+<div class="story-reading">
+<figure class="story-art">
+<img src="./images/stories/story-10.webp" alt="Blue and Green charioteers race below rival fans who turn toward Emperor Justinian in his box." width="810" height="540" loading="lazy">
+<figcaption>The horses are racing to the right. Where are the fans looking?</figcaption></figure>
+<div class="story-prose">
 <p>At the chariot races in Constantinople, you could tell who was winning with your eyes closed. If the Blues took the lead, one part of the stadium roared. If the Greens swept past on a turn, another part answered.</p>
 <p>Then came a day when both sides shouted the same thing.</p>
 <p>Nika! Win!</p>
@@ -229,6 +428,7 @@
 <p>Inside the palace, Justinian and his advisers discussed escaping by ship. The historian Procopius tells us that Empress Theodora spoke up. She was prepared to stay and face the danger.</p>
 <p>Justinian stayed. His generals Belisarius and Mundus led soldiers into the crowded Hippodrome. Thousands of people were killed, and the rebellion ended in a single terrible afternoon.</p>
 <p>Among the buildings lost in the fires was the city’s great church. Within weeks Justinian began a new one. Its enormous dome still rises above Istanbul, the modern name for Constantinople. When you see a picture of Hagia Sophia, remember the day the cheers of two rival teams became one voice.</p>
+</div></div>
 <div class="story-end">
 <span>Nika Riots</span>
 <a class="map-link" href="./#record=wikidata:Q162665">View on the Atlas Map</a>

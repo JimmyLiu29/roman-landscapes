@@ -155,7 +155,8 @@ def shell_sources():
     for name, expected in vendors.items():
         assert digest(WEB / name) == expected, name
     names = json.loads((ROOT / 'data/shell-manifest.json').read_bytes())
-    assert set(names) == {p.name for p in WEB.iterdir() if p.is_file()}
+    assert len(names) == len(set(names)) and set(names).isdisjoint(vendors)
+    assert set(names) | set(vendors) == {p.relative_to(WEB).as_posix() for p in WEB.rglob('*') if p.is_file()}
     return {**{name: WEB / name for name in [*names, *vendors]},
             'vendor-lock.json': ROOT / 'data/vendor-lock.json'}
 
@@ -166,13 +167,18 @@ def acquire():
 
 
 def worker_text(directory, sources):
+    from render_docs import stylesheet_url
+
     names = sorted(set(sources) | {'release.json'})
     hashes = [digest(sources['sw.js'] if name == 'sw.js' else directory / name) for name in names]
     version = hashlib.sha256(''.join(hashes).encode()).hexdigest()[:16]
-    cached = ['/' + name for name in names if name not in ('sw.js', '_headers')]
-    integrity = {('/' if name == 'index.html' else '/' + name):
-                 'sha256-' + base64.b64encode(bytes.fromhex(value)).decode('ascii')
-                 for name, value in zip(names, hashes) if '/' + name in cached}
+    cached, integrity = [], {}
+    for name, value in zip(names, hashes):
+        if name in ('sw.js', '_headers'):
+            continue
+        url = stylesheet_url(directory) if name == 'style.css' else '/' + name
+        cached.append(url)
+        integrity['/' if name == 'index.html' else url] = 'sha256-' + base64.b64encode(bytes.fromhex(value)).decode('ascii')
     return (sources['sw.js'].read_text().replace('__SHELL_VERSION__', version)
             .replace('__SHELL_FILES__', json.dumps(cached))
             .replace('__SHELL_INTEGRITY__', json.dumps(integrity, sort_keys=True)))

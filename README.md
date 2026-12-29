@@ -7,11 +7,11 @@ MIT covers original code and documentation. See [Third-party notices](THIRD-PART
 - **Author**: Jimmy Liu
 - **Live Atlas**: https://romanlandscapes.org
 
-## Atlas v0.3.5
+## Atlas v0.3.6
 
-In [Featured Stories](docs/stories.md), young readers can explore ten turning points from the early Republic to the reign of Justinian. Each story opens its event on the map. All 324 event cards begin with an English overview of the people, choices and consequences behind the source record. The [User Guide](docs/user-guide.md) includes five sample tours.
+In [Featured Stories](docs/stories.md), young readers can explore ten turning points from the early Republic to the reign of Justinian. Each chapter pairs a mural with a short story and opens its event on the map. All ten illustrations are available offline. All 324 event cards begin with an English overview of the people, choices and consequences behind the source record. The [User Guide](docs/user-guide.md) includes five sample tours.
 
-The v0.3.5 catalog contains 75,223 records from 16 active sources, including 23,385 economic evidence records and 324 historical events. Of 1,208 people, 414 have activity or event locations and 944 have biographical locations. The groups overlap by 150 people, leaving 794 with biographical locations only. The historical links reach 383 town nodes. The complete offline package occupies 57,191,868 bytes (54.5 MiB / 57.19 MB).
+The v0.3.6 catalog contains 75,223 records from 16 active sources, including 23,385 economic evidence records and 324 historical events. Of 1,208 people, 414 have activity or event locations and 944 have biographical locations. The groups overlap by 150 people, leaving 794 with biographical locations only. The historical links reach 383 town nodes. The complete offline package occupies 57,191,868 bytes (54.5 MiB / 57.19 MB).
 
 - **Dual Physical Base Maps (Natural Earth `10m`)**:
   - *Simple Geography*: High-contrast land and sea contours across `17°W–55°E, 15°N–63°N`.

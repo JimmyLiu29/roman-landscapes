@@ -8,6 +8,10 @@
   Cache-Control: public, max-age=0, must-revalidate, no-transform
 /stories.html
   Cache-Control: public, max-age=0, must-revalidate, no-transform
+/style.css
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/images/stories/*
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
 /release.json
   Cache-Control: public, max-age=0, must-revalidate, no-transform
 /sw.js

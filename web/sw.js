@@ -2,6 +2,7 @@ const SHELL = 'atlas-shell-__SHELL_VERSION__';
 // Cache the canonical root; static hosts may redirect /index.html to /.
 const FILES = __SHELL_FILES__.map(file => file === '/index.html' ? '/' : file);
 const INTEGRITY = __SHELL_INTEGRITY__;
+const STYLE = FILES.find(path => path.startsWith('/style.css?'));
 let legacyTakeover = false;
 
 async function checkShell(repair) {
@@ -40,7 +41,10 @@ async function savedSchema() {
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(SHELL);
-    await cache.addAll(FILES.map(path => new Request(path, { cache: 'reload' })));
+    // Pin the artwork and stylesheet to the same deployment as the reading page.
+    await cache.addAll(FILES.map(path => new Request(path, {
+      cache: 'reload', integrity: path === '/release.json' ? '' : INTEGRITY[path]
+    })));
     const schema=await savedSchema();
     for (const key of await previousShells()) {
       const response = await caches.match('/release.json', { cacheName: key });
@@ -81,7 +85,10 @@ self.addEventListener('fetch', event => {
   }
   event.respondWith((async () => {
     const cache = await caches.open(SHELL);
-    const path = url.pathname === '/index.html' ? '/' : url.pathname;
+    let path = url.pathname === '/index.html' ? '/' : url.pathname;
+    // Bare links from older pages can use this shell. A different CSS revision
+    // must reach the network, never an unrelated cache entry.
+    if (path === '/style.css') path = url.search ? path + url.search : STYLE;
     if (!FILES.includes(path)) return fetch(event.request);
     const cached = await cache.match(path);
     if (cached) return cached;

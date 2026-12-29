@@ -258,13 +258,68 @@ class AtlasTests(unittest.TestCase):
         _, chapters = story_chapters()
         self.assertEqual(len(chapters), 10)
         self.assertLess(set(chapters), events)
-        self.assertEqual(len({t for t, _, _ in chapters.values()}), 10)
+        self.assertEqual(len({story.title for story in chapters.values()}), 10)
         sample = json.dumps(next(iter(overviews.values())))
         for keys, data in [(['a'], '{}'), (['a'], '{"a":"too short"}'), (['a'], '{"b":'+sample+'}'),
                            (['a'], '{"a":'+sample+',"a":'+sample+'}'),
                            (['a', 'b'], '{"a":'+sample+',"b":'+sample+'}')]:
             with self.subTest(data=data), patch.object(Path, 'read_text', return_value=data), self.assertRaises(ValueError):
                 history.read_overviews(keys)
+
+    def test_story_art(self):
+        from PIL import Image
+        from pipeline import shell_sources
+        from render_docs import story_chapters
+        _, chapters = story_chapters()
+        web = ROOT/'web'
+        expected = [f'images/stories/story-{i:02}.webp' for i in range(1, 11)]
+        self.assertEqual([s.image for s in chapters.values()], expected)
+        self.assertEqual({p for p in shell_sources() if p.startswith('images/')}, set(expected))
+        self.assertEqual(len({s.alt for s in chapters.values()}), 10)
+        self.assertLess(sum((web/p).stat().st_size for p in expected), 1_100_000)
+        self.assertEqual(len({hashlib.sha256((web/p).read_bytes()).digest() for p in expected}), 10)
+        for name in expected:
+            with self.subTest(name=name), Image.open(web/name) as image:
+                image.load()
+                self.assertEqual((image.format, image.size), ('WEBP', (810, 540)))
+                self.assertFalse({'exif', 'xmp'} & image.info.keys())
+
+    def test_story_requires_local_art_with_alt_text(self):
+        from render_docs import story_chapters
+        source = (ROOT/'docs/stories.md').read_text()
+        image = next(line for line in source.splitlines() if line.startswith('!['))
+        for bad in ('', '![]' + image.split(']', 1)[1], image.replace('01.webp', '02.webp'),
+                    image.replace('../web/', 'https://example.org/'), image.replace('../web/', '../web/../')):
+            with self.subTest(bad=bad), patch.object(Path, 'read_text', return_value=source.replace(image, bad)), \
+                    self.assertRaises(ValueError):
+                story_chapters()
+
+    def test_stylesheet_revision_and_precache(self):
+        from pipeline import shell_sources, worker_text
+        from render_docs import stylesheet_url
+        web = ROOT/'web'
+        url = '/style.css?v=' + hashlib.sha256((web/'style.css').read_bytes()).hexdigest()[:16]
+        for name in ('index.html', 'stories.html', 'guide.html', 'methods.html'):
+            self.assertIn(f'href="{url}"', (web/name).read_text())
+        stories = (web/'stories.html').read_text()
+        self.assertIn('.story-reading', stories.split('</head>')[0])
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp)
+            sources = shell_sources()
+            for name, source in sources.items():
+                (stage/name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, stage/name)
+            (stage/'release.json').write_bytes(b'{}')
+            for _ in range(2):
+                worker = worker_text(stage, sources)
+                self.assertEqual(worker.count(json.dumps(url)), 2)  # precache and integrity
+                self.assertNotIn('"/style.css"', worker)
+                for i in range(1, 11):
+                    self.assertEqual(worker.count(f'"/images/stories/story-{i:02}.webp"'), 2)
+                with (stage/'style.css').open('a') as css:
+                    css.write('\n')
+                self.assertNotEqual(url, stylesheet_url(stage))
+                url = stylesheet_url(stage)
 
     def test_source_encoding_round_trip(self):
         from public_text import DATA_CJK

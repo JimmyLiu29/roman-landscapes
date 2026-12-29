@@ -1,8 +1,10 @@
 """Render controlled Markdown: headings 2-4, paragraphs, lists, rules, tables,
-emphasis, strong emphasis, inline code and approved atlas or HTTP(S) links.
+emphasis, strong emphasis, inline code, local story art and approved links.
 """
 import argparse
+from dataclasses import dataclass
 import gzip
+import hashlib
 from html import escape
 from ipaddress import IPv4Address, IPv6Address
 import json
@@ -12,7 +14,7 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / 'web/index.html'
-VERSION = 'v0.3.5'
+VERSION = 'v0.3.6'
 ATLAS_LINK = re.compile(r'/(?:#[A-Za-z0-9_%:=-]+|(?:guide|methods|stories)\.html(?:#[A-Za-z0-9_-]+)?)')
 TOKEN = re.compile(r'`([^`]+)`|\*\*(.+?)\*\*|\*([^*]+)\*|\[([^\]]+)\]\(([^)]+)\)')
 
@@ -141,42 +143,79 @@ DOCUMENTS = ('README.md','docs/datasets.md','docs/data-model.md','docs/runbook.m
 NATURAL_NAMES = {'land':'Land','rivers':'Rivers and lake centerlines','lakes':'Lakes','relief':'Shaded relief'}
 
 
+@dataclass(frozen=True)
+class Story:
+    title: str
+    dateline: str
+    image: str
+    alt: str
+    caption: str
+    paragraphs: list[str]
+
+
 def story_chapters():
     """The map link at the end of each chapter also identifies its return link."""
     intro, *sections = re.split(r'^## ', (ROOT/'docs/stories.md').read_text(), flags=re.M)
     if not intro.startswith('# Featured Stories\n\n') or len(sections) != 10:
         raise ValueError('Expected ten featured stories')
     chapters = {}
-    for section in sections:
-        title, dateline, *paragraphs, link = section.strip().split('\n\n')
+    for number, section in enumerate(sections, 1):
+        title, dateline, art, *paragraphs, link = section.strip().split('\n\n')
+        image = f'images/stories/story-{number:02}.webp'
+        picture = re.fullmatch(r'!\[([^\]\n]+)\]\(\.\./web/' + re.escape(image) + r' "([^"\n]+)"\)', art)
+        if not picture or not all(part.strip() for part in picture.groups()):
+            raise ValueError('Expected a description and caption for ' + image)
         match = re.fullmatch(r'\[View on the Atlas Map\]\(\./#record=(wikidata:Q\d+)\)', link)
         if not match or match[1] in chapters or not 250 <= len(' '.join(paragraphs).split()) <= 400:
             raise ValueError('Check story length and unique event link in ' + title)
-        chapters[match[1]] = (title, dateline, paragraphs)
+        chapters[match[1]] = Story(title, dateline, image, *picture.groups(), paragraphs)
     return intro.split('\n\n', 1)[1].strip(), chapters
 
 
+def stylesheet_url(directory):
+    version = hashlib.sha256((directory/'style.css').read_bytes()).hexdigest()[:16]
+    return '/style.css?v=' + version
+
+
 def stories_page(head, events):
+    from PIL import Image
+
     intro, chapters = story_chapters()
     if not chapters.keys() <= events.keys():
         raise ValueError('A story must link to a mapped historical event')
     art = (ROOT/'docs/story-landscape.svg').read_text().strip()
+    # Older workers strip the query before looking up style.css. Keep the reading
+    # layout in this response too, after any stylesheet they might serve.
+    css = (ROOT/'web/style.css').read_text()
+    shared, atlas = css.split('/* Atlas layout */')
+    _, reading = atlas.split('/* Reading styles */')
     contents, cards = [], []
-    for i, (key, (title, dateline, paragraphs)) in enumerate(chapters.items(), 1):
+    for i, (key, story) in enumerate(chapters.items(), 1):
         anchor = 'story-' + key.split(':')[1]
-        contents.append(f'<li><a href="#{anchor}"><span>{i:02}</span>{escape(title)}</a></li>')
+        title = escape(story.title)
+        with Image.open(ROOT/'web'/story.image, formats=['WEBP']) as mural:
+            width, height = mural.size
+        loading = 'eager' if i == 1 else 'lazy'
+        contents.append(f'<li><a href="#{anchor}"><span>{i:02}</span>{title}</a></li>')
         cards.extend([
             f'<article id="{anchor}" aria-labelledby="{anchor}-title" tabindex="-1">',
-            f'<div class="story-date">Chapter {i:02} <span>{inline(dateline)}</span></div>',
-            f'<h2 id="{anchor}-title">{escape(title)}</h2>',
-            *(f'<p>{inline(p)}</p>' for p in paragraphs),
+            f'<div class="story-date">Chapter {i:02} <span>{inline(story.dateline)}</span></div>',
+            f'<h2 id="{anchor}-title">{title}</h2>',
+            '<div class="story-reading">',
+            '<figure class="story-art">',
+            f'<img src="./{story.image}" alt="{escape(story.alt)}" width="{width}" height="{height}" loading="{loading}">',
+            f'<figcaption>{escape(story.caption)}</figcaption></figure>',
+            '<div class="story-prose">',
+            *(f'<p>{inline(p)}</p>' for p in story.paragraphs),
+            '</div></div>',
             '<div class="story-end">',
             f'<span>{escape(events[key])}</span>',
             f'<a class="map-link" href="./#record={key}">View on the Atlas Map</a>',
             '<a href="#chapters">All stories ↑</a></div></article>'])
     return '\n'.join([
         head, '<title>Featured Stories · Roman Landscapes</title>',
-        '<link rel="icon" href="./icon-192.png"><link rel="stylesheet" href="./style.css">',
+        '<link rel="icon" href="./icon-192.png">',
+        f'<style>{shared}{reading}</style>',
         '</head><body class="story-page"><main>',
         '<nav class="reading-links" aria-label="Atlas"><a href="./">← Back to Atlas</a>'
         '<a href="./guide.html">How to Use</a></nav>',
@@ -242,9 +281,11 @@ def outputs(directory):
         notes = [*source.get('limitations', []), *(n['message'] for n in source.get('warnings', []))]
         if notes:
             limitations.append('<h3>'+escape(title)+'</h3><ul>'+''.join('<li>'+escape(n)+'</li>' for n in dict.fromkeys(notes))+'</ul>')
-    head = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    stylesheet = f'<link rel="stylesheet" href="{stylesheet_url(ROOT/"web")}">'
+    head = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">' + stylesheet)
     page = [head,
-            '<title>Methods and sources · Roman Landscapes</title><link rel="icon" href="/icon-192.png"><link rel="stylesheet" href="/style.css"></head><body class="methods">',
+            '<title>Methods and sources · Roman Landscapes</title><link rel="icon" href="/icon-192.png"></head><body class="methods">',
             '<main><a href="/">← Back to Atlas</a><h1>Methods and sources</h1><nav aria-label="Page sections">',
             '<a href="/guide.html">How to Use</a> · <a href="/stories.html">Featured Stories</a> · <a href="#about">About</a> · <a href="#sources">Sources</a> · <a href="#disclaimers">Source limits</a> · <a href="#guide">Dataset Guide</a></nav>',
             about, '<section id="sources"><h2>Sources and terms</h2><ol id="credits">', *credits, '</ol></section>',
@@ -253,7 +294,9 @@ def outputs(directory):
               '<a href="/methods.html#guide">Dataset Guide</a> · '
               '<a href="/methods.html#about">About</a><br>\n        '
               '<a href="/methods.html#sources">Methods, Sources &amp; Disclaimers ↗</a></nav>')
-    files['web/index.html'], replaced = re.subn(r'<nav class="footer-links".*?</nav>', footer, PAGE.read_text(), flags=re.S)
+    index, replaced = re.subn(r'<link rel="stylesheet" href="/style\.css(?:\?v=[0-9a-f]+)?">', stylesheet, PAGE.read_text())
+    assert replaced == 1
+    files['web/index.html'], replaced = re.subn(r'<nav class="footer-links".*?</nav>', footer, index, flags=re.S)
     assert replaced == 1
     assert f'data-version="{VERSION}"' in files['web/index.html']
     mission = about.split('id="about-chapter-1"', 1)[1].split('</h3>', 1)[1].split('<h3 ', 1)[0].strip()
@@ -265,7 +308,7 @@ def outputs(directory):
                                                    if r['render_kind'] == 'history_event' and 'events' in r['layers']})
     files['web/guide.html'] = '\n'.join([
         head, '<title>How to Use · Roman Landscapes</title><link rel="icon" href="/icon-192.png">',
-        '<link rel="stylesheet" href="/style.css"></head><body class="methods guide-page">',
+        '</head><body class="methods guide-page">',
         '<main><div class="reading-links"><a href="/">← Back to Atlas</a>'
         '<a class="stories-link" href="/stories.html">Featured Stories</a></div><h1>How to Use Roman Landscapes</h1>',
         user_guide, '</main></body></html>', ''])

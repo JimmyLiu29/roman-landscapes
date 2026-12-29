@@ -77,7 +77,7 @@ async function capture(page,label) {
   report.screenshots.push(name);
 }
 const types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.json':'application/json',
-  '.css':'text/css','.webmanifest':'application/manifest+json','.png':'image/png'};
+  '.css':'text/css','.webmanifest':'application/manifest+json','.png':'image/png','.webp':'image/webp'};
 let server,port,origin,serving=dist,context,update,override,missing,slowShell=false,shellSuffix='',oldRequests=0;
 // Keep published package paths readable while the offered manifest changes.
 const revisedFiles = new Map();
@@ -211,14 +211,30 @@ async function cancelTransfer(page,button) {
 
 async function rollback(page) {
   const initial=await savedState(page);
+  // A different revision must get past the current worker. Leave the server
+  // offering it while checking that the installed page still gets its own CSS.
+  const nextStyle='body { color: teal; }';
+  override={path:'/style.css',bytes:nextStyle};
+  try {
+    const styles=await page.evaluate(async()=>{
+      const {href}=document.querySelector('link[href^="/style.css"]');
+      const css=async url=>(await fetch(url,{cache:'no-store'})).text();
+      return {exact:await css(href),bare:await css('/style.css'),next:await css('/style.css?v=next')};
+    });
+    assert.equal(styles.exact,await readFile(path.join(dist,'style.css'),'utf8'));
+    assert.equal(styles.bare,styles.exact);
+    assert.equal(styles.next,nextStyle);
+  } finally {override=null;}
   const shell=await page.evaluate(async()=>{
     const key=(await caches.keys()).find(k=>k.startsWith('atlas-shell-'));
     const cache=await caches.open(key);
     const count=(await cache.keys()).length;
-    const removed=await Promise.all(['/guide.html','/stories.html','/foundation.js'].map(path=>cache.delete(path)));
+    const css=document.querySelector('link[href^="/style.css"]');
+    const removed=await Promise.all(['/guide.html','/stories.html','/foundation.js',
+      '/images/stories/story-10.webp',css.href].map(path=>cache.delete(path)));
     return {key,count,removed};
   });
-  assert.equal(shell.count,24);assert.deepEqual(shell.removed,[true,true,true]);
+  assert.equal(shell.count,34);assert.deepEqual(shell.removed,[true,true,true,true,true]);
   await context.setOffline(true);
   await page.locator('#download').click();
   await page.locator('#storage-status').filter({hasText:'application files are missing'}).waitFor();
@@ -537,7 +553,7 @@ async function shellUpgrade(site) {
   const newShell=(await readFile(path.join(dist,'sw.js'),'utf8')).match(/atlas-shell-[a-f0-9]{16}/)[0];
   assert.notEqual(newShell,oldShell);
   assert.deepEqual(await shellKeys(),[newShell]);
-  assert.equal(await page.locator('html').getAttribute('data-version'),'v0.3.5');
+  assert.equal(await page.locator('html').getAttribute('data-version'),'v0.3.6');
   await explore(page);
   assert(await page.locator('#open-guide').isVisible());
   assert.deepEqual(await savedState(page),before);
@@ -582,7 +598,7 @@ async function shellUpgrade(site) {
   assert(await greek.isVisible());
   await openRecord(page,'hanson:Hanson2016_992');
   await close();await serve();
-  return {from,to:'v0.3.5',oldShell,newShell,records,previous:before.id,release:after.id,
+  return {from,to:'v0.3.6',oldShell,newShell,records,previous:before.id,release:after.id,
     packRequests:requests.length,sameDirectory:after.dir===before.dir,offlineGreek:true,offlineGuide:true,offlineMission:true};
 }
 
@@ -706,9 +722,88 @@ async function installed(page) {
 }
 
 async function cleanDOM(page) {
-  const forbidden=/\b[f]ang\b|[x]injie|[c]lassical[ -]cat|[l]atingreek/i;
+  const forbidden=/\b[f]ang\b|[x]injie|[c]lassical[ -]cat|[l]atingreek|\p{Script=Han}|\p{Script=Hangul}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Bopomofo}/iu;
   assert.doesNotMatch(await page.content(),forbidden);
   assert.doesNotMatch(await page.locator('body').textContent(),forbidden);
+}
+
+async function storyArt(card,index,width) {
+  const image=await card.locator('figure img').evaluate(async img=>{
+    await img.decode();
+    const request=await fetch(img.currentSrc);
+    const picture=img.getBoundingClientRect();
+    const text=img.closest('article').querySelector('.story-prose').getBoundingClientRect();
+    return {path:new URL(img.currentSrc).pathname,status:request.status,type:request.headers.get('content-type'),
+      naturalWidth:img.naturalWidth,naturalHeight:img.naturalHeight,loading:img.loading,
+      described:!!img.alt.trim(),fits:document.documentElement.scrollWidth<=innerWidth &&
+        picture.left>=0 && picture.right<=innerWidth && picture.width>0 && picture.height>0,
+      alongside:text.right<=picture.left && picture.top<text.bottom && picture.bottom>text.top,
+      above:picture.bottom<=text.top};
+  });
+  assert.equal(image.path,'/images/stories/story-'+String(index+1).padStart(2,'0')+'.webp');
+  assert.equal(image.status,200);
+  assert.equal(image.type,'image/webp');
+  assert.deepEqual([image.naturalWidth,image.naturalHeight],[810,540]);
+  assert.equal(image.loading,index?'lazy':'eager');
+  assert(image.described && image.fits);
+  assert(width>=860 ? image.alongside : image.above);
+  return image;
+}
+
+// Exercise the first document paint before an installed, path-only worker
+// has given way to the new one. Its CSS response must actually be the old CSS.
+async function firstStoryVisit(site) {
+  const oldCSS=await readFile(path.join(site,'style.css'));
+  assert(!oldCSS.includes('.story-page'));
+  const results=[];
+  for (const [width,height] of [[1280,800],[390,844]]) {
+    serving=site;
+    const page=await launch(path.join(work,'before-stories-'+width));
+    await page.setViewportSize({width,height});
+    await page.goto(origin+'/guide.html');
+    await page.evaluate(async()=>{await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;});
+    await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+    const legacy=await page.evaluate(async()=>{
+      const [name]=await caches.keys();
+      const cache=await caches.open(name);
+      return {name,css:!!await cache.match('/style.css'),stories:!!await cache.match('/stories.html')};
+    });
+    assert(legacy.css && !legacy.stories);
+    serving=dist;
+    await page.addInitScript(()=>{
+      window.firstLayout=new Promise(resolve=>{
+        function frame() {
+          const story=document.querySelector('.story-reading');
+          if (!story?.querySelector('.story-prose')) return requestAnimationFrame(frame);
+          const art=story.querySelector('img').getBoundingClientRect();
+          const prose=story.querySelector('.story-prose').getBoundingClientRect();
+          resolve({main:getComputedStyle(document.querySelector('main')).display,
+            overflow:document.documentElement.scrollWidth-innerWidth,
+            alongside:prose.right<=art.left,above:art.bottom<=prose.top,
+            reserved:[art.width,art.height]});
+        }
+        requestAnimationFrame(frame);
+      });
+    });
+    const [css,html]=await Promise.all([
+      page.waitForResponse(r=>new URL(r.url()).pathname==='/style.css'),page.goto(origin+'/stories.html')
+    ]);
+    assert.equal(html.status(),200);
+    assert(css.fromServiceWorker());
+    assert.match(css.url(),/\/style\.css\?v=[a-f0-9]{16}$/);
+    assert.deepEqual(await css.body(),oldCSS);
+    const first=await page.evaluate(()=>window.firstLayout);
+    assert.equal(first.main,'block');
+    assert.equal(first.overflow,0);
+    assert(width>=860 ? first.alongside : first.above);
+    const art=await storyArt(page.locator('article').first(),0,width);
+    const size=await page.locator('article img').first().boundingBox();
+    assert.deepEqual(first.reserved,[size.width,size.height]);
+    await shot(page,'first-open-'+width);
+    results.push({width,height,legacy,first,art,oldStylesheetServed:true});
+    await close();
+  }
+  return results;
 }
 
 async function storyReader(page,selector,offline) {
@@ -725,7 +820,7 @@ async function storyReader(page,selector,offline) {
   await cleanDOM(page);
   assert.equal(await page.locator('script').count(),0);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
-    [...document.links].every(a=>a.origin===location.origin)));
+    [...document.links].every(a=>a.origin===location.origin && a.getBoundingClientRect().height>=44)));
   const links=page.locator('.story-book nav li a');
   assert.equal(await links.count(),10);
   assert(await links.locator('span').evaluateAll(numbers=>numbers.every(n=>
@@ -737,6 +832,8 @@ async function storyReader(page,selector,offline) {
   assert.equal(cards.length,10);
   assert.equal(new Set(cards.map(c=>c.href)).size,10);
   const {width}=page.viewportSize();
+  const illustrations=[];
+  await page.locator('article img').first().evaluate(img=>img.decode());
   await shot(page,(offline?'offline-':'')+'stories-'+width);
   for (const [i,{anchor,href,words}] of cards.entries()) {
     assert(words>=250 && words<=400);
@@ -747,7 +844,9 @@ async function storyReader(page,selector,offline) {
     assert.equal(new URL(page.url()).hash,anchor);
     const card=page.locator('article'+anchor);
     assert(await card.evaluate(n=>n===document.activeElement && n.getBoundingClientRect().top<innerHeight));
-    if (!i) await shot(page,(offline?'offline-':'')+'chapter-'+width);
+    illustrations.push(await storyArt(card,i,width));
+    await page.mouse.move(0,0);
+    if (!i || !fixture) await shot(page,(offline?'offline-':'')+'chapter-'+width+'-'+(i+1));
     if (!fixture) {
       const row=rows.find(r=>r.id===id);
       assert(row.layers.includes('events') && row.render_kind==='history_event');
@@ -777,7 +876,7 @@ async function storyReader(page,selector,offline) {
     await card.locator('a[href="#chapters"]').click();
     assert.equal(new URL(page.url()).hash,'#chapters');
   }
-  return {width,offline,status:response.status(),worker:response.fromServiceWorker(),count:cards.length,
+  return {width,offline,status:response.status(),worker:response.fromServiceWorker(),count:cards.length,illustrations,
     mapReturns:fixture?0:cards.length};
 }
 
@@ -1004,6 +1103,9 @@ async function roadHierarchy() {
 
 try {
   await serve();
+  if (process.env.ATLAS_PRE_STORIES_SITE) {
+    await test('First visit with a pre-stories worker',()=>firstStoryVisit(path.resolve(process.env.ATLAS_PRE_STORIES_SITE)));
+  }
   await test('Mission on launch and reload',missionLaunches);
   await test('Featured Stories',featuredStories);
   await test('Archive and tour links',()=>presets(true));
