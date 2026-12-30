@@ -1,0 +1,18 @@
+{
+  "title": "Roman Landscapes: An Interactive Atlas of Economy, Transport, and History (509 BCE - 565 CE)",
+  "upload_type": "software",
+  "license": "MIT",
+  "creators": [
+    {
+      "name": "Liu, Jimmy"
+    }
+  ],
+  "description": "An installable, offline-capable digital humanities web atlas integrating 75,223 cataloged records and 25,901 cross-record relationships across 16 locked scholarly datasets covering urban settlements, terrestrial roads, modeled maritime corridors, economic production sites, papyrus tax archives, and political and military events and figures of the Roman world (509 BCE - 565 CE), accompanied by ten illustrated historical narrative chapters.",
+  "keywords": [
+    "Roman history",
+    "Roman economy",
+    "digital humanities",
+    "historical GIS",
+    "historical atlas"
+  ]
+}

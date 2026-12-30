@@ -14,7 +14,7 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / 'web/index.html'
-VERSION = 'v0.3.6'
+VERSION = 'v1.0.0'
 ATLAS_LINK = re.compile(r'/(?:#[A-Za-z0-9_%:=-]+|(?:guide|methods|stories)\.html(?:#[A-Za-z0-9_-]+)?)')
 TOKEN = re.compile(r'`([^`]+)`|\*\*(.+?)\*\*|\*([^*]+)\*|\[([^\]]+)\]\(([^)]+)\)')
 

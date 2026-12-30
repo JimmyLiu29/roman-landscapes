@@ -14,7 +14,7 @@ Try following the Italian coast on **Natural**, with shaded mountain relief, 318
 
 #### Step 2 — Turn on layers and open Options
 
-Three layers start checked in v0.3.6. **Settlements** covers 1,388 towns and cities, **Terrestrial roads** covers 14,769 segments and **Maritime routes** covers 584 routes. With **Auto by zoom**, more features appear as you zoom in. The numbers beside the switches reflect the current filters.
+Three layers start checked in v1.0.0. **Settlements** covers 1,388 towns and cities, **Terrestrial roads** covers 14,769 segments and **Maritime routes** covers 584 routes. With **Auto by zoom**, more features appear as you zoom in. The numbers beside the switches reflect the current filters.
 
 Four layers start unchecked to keep the opening map readable. Check **Economic evidence** for 3,277 mapped sites, **Historical events** for 324 events, **People: activity & events** for 414 people or **People: birth, death & burial** for 944 people. On a phone, scroll below the map to find the switches.
 

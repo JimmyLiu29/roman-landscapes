@@ -553,7 +553,7 @@ async function shellUpgrade(site) {
   const newShell=(await readFile(path.join(dist,'sw.js'),'utf8')).match(/atlas-shell-[a-f0-9]{16}/)[0];
   assert.notEqual(newShell,oldShell);
   assert.deepEqual(await shellKeys(),[newShell]);
-  assert.equal(await page.locator('html').getAttribute('data-version'),'v0.3.6');
+  assert.equal(await page.locator('html').getAttribute('data-version'),'v1.0.0');
   await explore(page);
   assert(await page.locator('#open-guide').isVisible());
   assert.deepEqual(await savedState(page),before);
@@ -598,7 +598,7 @@ async function shellUpgrade(site) {
   assert(await greek.isVisible());
   await openRecord(page,'hanson:Hanson2016_992');
   await close();await serve();
-  return {from,to:'v0.3.6',oldShell,newShell,records,previous:before.id,release:after.id,
+  return {from,to:'v1.0.0',oldShell,newShell,records,previous:before.id,release:after.id,
     packRequests:requests.length,sameDirectory:after.dir===before.dir,offlineGreek:true,offlineGuide:true,offlineMission:true};
 }
 
